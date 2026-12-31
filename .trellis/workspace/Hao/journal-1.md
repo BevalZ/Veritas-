@@ -573,3 +573,37 @@ Added a tkinter desktop GUI launched by --gui or veritas-gui, reusing WebRunnerS
 ### Next Steps
 
 - None - task complete
+
+## Session 18: Verify narrow layouts and restore Web Runner keyboard focus
+
+**Date**: 2026-12-31
+**Task**: Verify narrow layouts and restore Web Runner keyboard focus
+**Branch**: `main`
+
+### Summary
+
+Confirmed the existing mobile layout on main and gave keyboard users a visible focus outline in forced colors.
+
+### Main Changes
+
+* Verified full-width path inputs through 560px and inline pickers from 561px.
+* Applied the ClipFerry 2px outline and 2px offset to Web Runner controls.
+  The rendered markup and browser scripts stayed unchanged.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `88c3614` | Improve narrow Web Runner layout |
+| `a0d53b8` | Keep keyboard focus visible in forced colors |
+
+### Testing
+
+* Web Runner tests passed 26/26 locally. Local and remote suites passed
+  304/304 on both work commits (CI runs `52956347109` and `52958478931`).
+* Chromium passed 12 viewport checks and 104 focus checks across 13 controls,
+  two widths, both color modes and both motion settings.
+
+### Status
+
+Both tasks are archived.

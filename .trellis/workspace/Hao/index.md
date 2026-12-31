@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 17
-- **Last Active**: 2026-06-19
+- **Total Sessions**: 18
+- **Last Active**: 2026-12-31
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~575 | Active |
+| `journal-1.md` | ~609 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 18 | 2026-12-31 | Verify narrow layouts and restore Web Runner keyboard focus | `88c3614`, `a0d53b8` | `main` |
 | 17 | 2026-06-19 | Add native desktop GUI launcher | `e8595ff` | `main` |
 | 16 | 2026-06-19 | Productize Web Runner report output | `39d35d3` | `main` |
 | 15 | 2026-06-18 | Fix Web Runner basename fallback | `96c1a24` | `main` |
