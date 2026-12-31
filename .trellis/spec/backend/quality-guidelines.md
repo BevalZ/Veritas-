@@ -423,6 +423,8 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 - Inputs (including the fresh-run checkbox), buttons and artifact links use
   a 2px solid `:focus-visible` outline with a 2px offset. Forced colors can
   suppress box shadows, so the outline must work on its own.
+- A limited report keeps its own warning label and panel styling even when
+  the process succeeded. Preserve the text label in forced colors.
 - Narrow screens must collapse the two-column layout, and reduced-motion users
   must not receive animation-dependent behavior.
 - At widths up to 560px, path inputs occupy a full row before their picker

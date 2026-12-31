@@ -243,7 +243,7 @@ def dropped_local_path_from_uri_text(text):
 
 def web_runner_page_styles():
     """Return the static CSS used by the local Web Runner page."""
-    return """:root { color-scheme: light; --bg:#eef1f7; --panel:rgba(255,255,255,.78); --panel-solid:#ffffff; --line:rgba(58,73,111,.16); --text:#182033; --muted:#667085; --accent:#5667d8; --accent-strong:#4054c4; --accent-soft:#eef0ff; --danger:#c2414b; --ok:#247a5a; --warn:#a46616; --soft:#edf6f4; --shadow:0 18px 44px rgba(42,55,92,.09); }
+    return """:root { color-scheme: light; --bg:#eef1f7; --panel:rgba(255,255,255,.78); --panel-solid:#ffffff; --line:rgba(58,73,111,.16); --text:#182033; --muted:#667085; --accent:#5667d8; --accent-strong:#4054c4; --accent-soft:#eef0ff; --danger:#c2414b; --ok:#247a5a; --warn:#855109; --soft:#edf6f4; --shadow:0 18px 44px rgba(42,55,92,.09); }
 * { box-sizing:border-box; }
 body { min-height:100vh; margin:0; background:radial-gradient(circle at 8% -8%, #faf8ff 0, rgba(250,248,255,0) 33%), linear-gradient(135deg, #eef1f7 0%, #f7f8fb 52%, #edf5f3 100%); color:var(--text); font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif; font-size:14px; letter-spacing:0; }
 header { min-height:68px; display:flex; align-items:center; justify-content:space-between; padding:10px 24px; border-bottom:1px solid var(--line); background:rgba(255,255,255,.68); box-shadow:0 8px 26px rgba(42,55,92,.05); backdrop-filter:blur(18px); }
@@ -274,7 +274,8 @@ button.primary:hover:not(:disabled) { background:linear-gradient(145deg,#7483eb,
 button.danger { border-color:rgba(194,65,75,.34); color:var(--danger); }
 button:disabled { opacity:.55; cursor:not-allowed; }
 .status { display:inline-flex; min-height:26px; align-items:center; padding:3px 9px; border-radius:999px; border:1px solid var(--line); background:rgba(255,255,255,.62); color:var(--muted); font-size:12px; }
-.status.succeeded { color:var(--ok); border-color:rgba(36,122,90,.3); background:#effaf5; }
+.status.limited { color:var(--warn); border-color:#ebcf9d; background:#fff3d9; }
+.status.succeeded, .status.complete { color:var(--ok); border-color:rgba(36,122,90,.3); background:#effaf5; }
 .status.failed, .status.canceled { color:var(--danger); border-color:rgba(194,65,75,.3); background:#fff2f3; }
 .hero-strip { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-bottom:12px; }
 .step { border:1px solid var(--line); border-radius:11px; padding:9px; background:rgba(255,255,255,.58); min-height:62px; }
@@ -298,7 +299,8 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .current-actions { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 10px; min-height:36px; }
 .report-panel { border:1px solid var(--line); border-radius:13px; padding:11px; margin:0 0 10px; background:rgba(237,246,244,.76); }
 .report-panel.failed, .report-panel.canceled { background:#fff7f6; }
-.report-panel.succeeded, .report-panel.complete, .report-panel.limited { background:#f3faf6; }
+.report-panel.succeeded, .report-panel.complete { background:#f3faf6; }
+.report-panel.limited { border-color:#ebcf9d; background:#fffbf2; }
 .report-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
 .report-head h3 { margin:0; font-size:14px; }
 .report-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }

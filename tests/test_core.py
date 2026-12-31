@@ -5757,6 +5757,14 @@ def _wait_for_test(predicate, timeout=1.0):
     assert predicate()
 
 
+def test_web_runner_limited_report_has_its_own_visual_state():
+    styles = paper_audit.web_runner_page_styles()
+    assert ".status.limited { color:var(--warn);" in styles
+    assert ".report-panel.limited { border-color:" in styles
+    assert ".report-panel.complete, .report-panel.limited" not in styles
+    assert "limited: '范围受限审查'" in paper_audit.web_runner_page_report_script()
+
+
 def test_web_runner_page_contains_workbench_controls():
     rendered = paper_audit.render_web_runner_page()
 
