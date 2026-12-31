@@ -22,13 +22,13 @@ future academic-integrity audit changes have a repeatable gate.
 
 ## Acceptance Criteria
 
-* [ ] `SPEC.md` documents the requested scope and the inventory snapshot.
-* [ ] `.github/workflows/ci.yml` runs compile, unit, and CLI-help checks on
+* [x] `SPEC.md` documents the requested scope and the inventory snapshot.
+* [x] `.github/workflows/ci.yml` runs compile, unit, and CLI-help checks on
   pushes to `main` and pull requests targeting `main`.
-* [ ] Local compile and CLI-help smoke checks pass without network access.
-* [ ] The repository commit is pushed to `origin/main` and the CI run can be
+* [x] Local compile and CLI-help smoke checks pass without network access.
+* [x] The repository commit is pushed to `origin/main` and the CI run can be
   located or its availability is recorded.
-* [ ] No release is created.
+* [x] No release is created.
 
 ## Definition of Done
 
@@ -78,7 +78,7 @@ replay fixtures in later blocks.
 | Block | Goal | Acceptance | Status |
 | --- | --- | --- | --- |
 | B0 | Inventory repository and capture scope | README, structure, tests, commits, CI gap recorded in this task and `SPEC.md` | Done |
-| B1 | Establish deterministic CI baseline | Workflow runs compile, unit tests, and CLI help on `main` pushes and PRs, without provider calls | Ready → In progress |
+| B1 | Establish deterministic CI baseline | Workflow runs compile, unit tests, and CLI help on `main` pushes and PRs, without provider calls | Done (`9b7ebd6`, CI run `52953348754`) |
 | B2 | Strengthen fake-adapter smoke coverage | Add small deterministic complete/failed artifact smoke cases and keep them under minute-scale execution | Planned |
 | B3 | Improve evidence and resource audit observability | Extend structured artifacts and renderer checks with regression tests | Planned |
 | B4 | Review and maintain provider boundary contracts | Update adapters, replay metadata, and specs only after B2/B3 evidence | Planned |

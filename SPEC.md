@@ -55,7 +55,7 @@ to `main`.
 | Block | Goal | Acceptance | Status |
 | --- | --- | --- | --- |
 | B0 | Inventory and scope | This file records the README, structure, tests, recent commits, CI gap, and delivery gates. | Done |
-| B1 | Deterministic CI baseline | `.github/workflows/ci.yml` runs `py_compile`, `pytest tests/test_core.py -q`, and `python paper_audit.py --help` on pushes to `main` and pull requests. It installs the declared test extra and performs no provider calls. | In progress |
+| B1 | Deterministic CI baseline | `.github/workflows/ci.yml` runs `py_compile`, `pytest tests/test_core.py -q`, and `python paper_audit.py --help` on pushes to `main` and pull requests. It installs the declared test extra and performs no provider calls. | Done (`9b7ebd6`, CI run `52953348754`) |
 | B2 | Fake-adapter artifact smoke coverage | A complete and a failed deterministic audit each produce the expected artifact family and workspace metadata within a minute-scale test. | Planned |
 | B3 | Evidence and resource audit regression coverage | Small tests cover strict evidence schema, resource classification, and renderer sections without network calls. | Planned |
 | B4 | Provider-boundary maintenance | Adapter, replay metadata, and versioned risk-rule contracts are reviewed after B2 and B3 evidence. | Planned |
