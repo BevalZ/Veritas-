@@ -59,7 +59,8 @@ polish that is easy to review and roll back.
 * [x] New assertions cover the visual contract. The local environment lacks
   pytest, so the full unit suite remains delegated to CI.
 * [x] Local compile, CLI help, and `git diff --check` pass.
-* [ ] One focused commit is pushed to `main` and its CI run passes.
+* [x] Focused commit `a668900` is pushed to `main` and CI run
+  `52954736669` passes.
 
 ## Definition of Done
 
