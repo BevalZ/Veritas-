@@ -5790,6 +5790,9 @@ def test_web_runner_page_contains_workbench_controls():
     assert ".brand-lockup" in paper_audit.web_runner_page_styles()
     assert ":focus-visible" in paper_audit.web_runner_page_styles()
     assert "prefers-reduced-motion" in paper_audit.web_runner_page_styles()
+    assert "@media (max-width:560px)" in paper_audit.web_runner_page_styles()
+    assert ".path-row input[type=\"text\"] { grid-column:1 / -1; }" in paper_audit.web_runner_page_styles()
+    assert ".actions > button { flex:1 1 0; }" in paper_audit.web_runner_page_styles()
     assert 'class="brand-mark" aria-hidden="true">V</span>' in rendered
     assert 'class="brand-subtitle">Local paper workbench</p>' in rendered
     assert 'id="topStatus" class="status">local only</span>' in rendered

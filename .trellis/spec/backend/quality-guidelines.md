@@ -423,6 +423,8 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 - Keyboard focus must be visible for text inputs, buttons, and artifact links.
 - Narrow screens must collapse the two-column layout, and reduced-motion users
   must not receive animation-dependent behavior.
+- At widths up to 560px, path inputs occupy a full row before their picker
+  controls, while action buttons share the available width.
 
 ### 4. Validation & Error Matrix
 
@@ -443,6 +445,8 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 - Rendered-page test asserts all behavior IDs remain present.
 - Rendered-page test asserts the local brand/status marker, token, focus, and
   reduced-motion rules are present.
+- Rendered-page test asserts the 560px path-row and action-button rules are
+  present.
 - Compile, CLI help, and the deterministic unit suite remain the release gate.
 
 ### 7. Wrong vs Correct

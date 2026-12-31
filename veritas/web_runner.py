@@ -310,6 +310,7 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .feedback.failed { border-color:rgba(194,65,75,.3); color:var(--danger); background:#fff2f3; }
 .feedback.succeeded { border-color:rgba(36,122,90,.3); color:var(--ok); background:#effaf5; }
 @media (max-width:900px) { main { grid-template-columns:1fr; padding:12px; } header { padding:10px 14px; } section { border-radius:14px; } #log { height:320px; } .hero-strip, .report-grid { grid-template-columns:1fr; } }
+@media (max-width:560px) { .path-row { grid-template-columns:1fr 1fr; } .path-row input[type="text"] { grid-column:1 / -1; } .path-row.output { grid-template-columns:1fr; } .path-row.output input[type="text"] { grid-column:auto; } .actions > button { flex:1 1 0; } }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior:auto !important; transition-duration:.01ms !important; animation-duration:.01ms !important; } }"""
 
 
