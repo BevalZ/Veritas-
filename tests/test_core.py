@@ -5796,7 +5796,9 @@ def test_web_runner_page_contains_workbench_controls():
     assert "@media (max-width:900px)" in paper_audit.web_runner_page_styles()
     assert "background:var(--bg);" in rendered
     assert "section { background:var(--panel);" in rendered
-    assert "--accent:#5667d8" in paper_audit.web_runner_page_styles()
+    assert "--accent:#2563eb" in rendered
+    assert "button.primary { background:var(--accent);" in rendered
+    assert ".check input { accent-color:var(--accent);" in rendered
     assert ".brand-lockup" in paper_audit.web_runner_page_styles()
     assert (
         "input:focus-visible, button:focus-visible, .linkbtn:focus-visible "

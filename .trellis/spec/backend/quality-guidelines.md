@@ -466,7 +466,7 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 
 ```html
 <button id="startBtn" class="primary">Start</button>
-<style>:root { --accent:#5667d8; }</style>
+<style>:root { --accent:#2563eb; }</style>
 ```
 
 ## Scenario: GitHub Actions Runtime Maintenance
