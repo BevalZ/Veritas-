@@ -17,10 +17,12 @@ unchanged.
 
 ## Acceptance Criteria
 
-* [ ] The workflow uses the two Node 24-compatible action majors.
-* [ ] Existing CI commands and permissions remain unchanged.
-* [ ] Local YAML text checks and `git diff --check` pass.
-* [ ] The pushed CI run passes without the Node 20 deprecation annotation.
+* [x] The workflow uses the two Node 24-compatible action majors.
+* [x] Existing CI commands and permissions remain unchanged.
+* [x] Local YAML text checks and `git diff --check` pass.
+* [x] Pushed CI run `52955290734` passes without the Node 20 deprecation
+  annotation. It surfaces separate setuptools license metadata warnings for a
+  future maintenance step.
 
 ## Definition of Done
 
