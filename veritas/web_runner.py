@@ -286,6 +286,8 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .cell span { display:block; color:var(--muted); font-size:12px; }
 .cell strong { display:block; margin-top:3px; font-size:13px; }
 #log { height:430px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:#20263a; color:#f3f5ff; border:1px solid rgba(29,39,68,.26); border-radius:12px; padding:12px; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; box-shadow:inset 0 1px 0 rgba(255,255,255,.06); }
+#log:empty { height:auto; border-color:var(--line); background:var(--panel-solid); color:var(--muted); font-family:inherit; text-align:center; }
+#log:empty::before { content:"暂无运行日志"; }
 .run { border-top:1px solid var(--line); padding:10px 0; }
 .run:first-child { border-top:0; padding-top:0; }
 .run-title { display:flex; justify-content:space-between; gap:8px; align-items:center; }
@@ -370,7 +372,7 @@ def web_runner_page_body_markup():
         <p id="reportSummary" class="report-summary">报告生成后会显示摘要和打开入口。</p>
         <div id="currentActions" class="current-actions"></div>
       </div>
-      <div id="log" aria-label="live log"></div>
+      <div id="log" role="region" aria-label="运行日志"></div>
     </section>
     <section style="margin-top:16px">
       <h2>最近运行</h2>

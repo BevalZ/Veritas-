@@ -5827,7 +5827,9 @@ def test_web_runner_page_contains_workbench_controls():
     assert 'id="reportFolder"' in rendered
     assert 'id="reportSummary"' in rendered
     assert 'id="currentActions"' in rendered
-    assert 'id="log"' in rendered
+    assert '<div id="log" role="region" aria-label="运行日志"></div>' in rendered
+    assert "#log:empty { height:auto;" in rendered
+    assert '#log:empty::before { content:"暂无运行日志"; }' in rendered
     assert 'id="runs"' in rendered
     assert "droppedPathFromDataTransfer" in rendered
     assert "droppedPathFromTransferText" in rendered
