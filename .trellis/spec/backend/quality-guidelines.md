@@ -434,8 +434,8 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 
 - Missing visual marker -> test failure, without changing runtime API behavior.
 - Missing behavior ID -> test failure because browser event wiring would break.
-- Unsupported browser feature such as `backdrop-filter` -> solid color fallback
-  remains readable through the base background and border tokens.
+- Use opaque panels over a neutral background so card contrast does not
+  depend on a blur effect or the content behind a panel.
 
 ### 5. Good / Base / Bad Cases
 

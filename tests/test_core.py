@@ -5794,6 +5794,8 @@ def test_web_runner_page_contains_workbench_controls():
     assert "custom-css" in paper_audit.web_runner_page_head_markup("custom-css")
     assert ".drop-zone.dragover" in paper_audit.web_runner_page_styles()
     assert "@media (max-width:900px)" in paper_audit.web_runner_page_styles()
+    assert "background:var(--bg);" in rendered
+    assert "section { background:var(--panel);" in rendered
     assert "--accent:#5667d8" in paper_audit.web_runner_page_styles()
     assert ".brand-lockup" in paper_audit.web_runner_page_styles()
     assert (
