@@ -22,4 +22,5 @@ both their outline and their shadow during Tab navigation.
   reduced motion each on and off. All 104 checks passed.
 * [x] Local checks passed for 26 Web Runner tests, the full 304-test suite,
   12 viewport widths, compilation, CLI help and whitespace.
-* [ ] CI on the pushed commit passes.
+* [x] Commit `a0d53b8` reached `main`. CI run `52958478931` passed compilation,
+  all 304 tests and the CLI help check.
