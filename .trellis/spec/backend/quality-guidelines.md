@@ -461,6 +461,64 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 <style>:root { --accent:#5667d8; }</style>
 ```
 
+## Scenario: GitHub Actions Runtime Maintenance
+
+### 1. Scope / Trigger
+
+- Trigger: GitHub Actions emits a runtime deprecation annotation for a pinned
+  action major.
+- Applies to the deterministic workflow at `.github/workflows/ci.yml`.
+
+### 2. Signatures
+
+- Workflow action references use explicit major tags such as
+  `actions/checkout@v5` and `actions/setup-python@v6`.
+
+### 3. Contracts
+
+- Keep the workflow provider-free and preserve its triggers, permissions,
+  Python version, cache, compile, test, and CLI-help commands during a runtime
+  maintenance bump.
+- Prefer the smallest action-major upgrade that removes the warning. Do not
+  change unrelated build behavior in the same commit.
+
+### 4. Validation & Error Matrix
+
+- Node 20 deprecation annotation -> upgrade the affected action major after
+  checking its official runtime requirements.
+- Workflow command failure after the upgrade -> revert the action-only commit
+  and investigate the compatibility break separately.
+
+### 5. Good / Base / Bad Cases
+
+- Good: Checkout v5 and setup-python v6 run the existing job unchanged on the
+  current hosted runner.
+- Base: The job remains green with no provider credentials or networked audit
+  steps.
+- Bad: A runtime warning is ignored until GitHub removes the fallback, or an
+  unrelated dependency and Python upgrade is bundled with the action bump.
+
+### 6. Tests Required
+
+- Text check confirms the selected action majors and existing workflow steps.
+- GitHub Actions run passes and its annotations are reviewed.
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```yaml
+- uses: actions/checkout@v4
+- uses: actions/setup-python@v5
+```
+
+#### Correct
+
+```yaml
+- uses: actions/checkout@v5
+- uses: actions/setup-python@v6
+```
+
 ## Scenario: Local Desktop GUI Contract
 
 ### 1. Scope / Trigger
