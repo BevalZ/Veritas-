@@ -519,6 +519,67 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 - uses: actions/setup-python@v6
 ```
 
+## Scenario: PEP 639 License Metadata
+
+### 1. Scope / Trigger
+
+- Trigger: Setuptools warns that the TOML-table `project.license` form is
+  deprecated during package installation.
+- Applies to package metadata in `pyproject.toml`.
+
+### 2. Signatures
+
+- `project.license = "MIT"`
+- `project.license-files = ["LICENSE"]`
+- `build-system.requires` includes `setuptools>=77.0.0`.
+
+### 3. Contracts
+
+- The SPDX expression must describe the existing license text and must not
+  change the license itself.
+- The build backend must be new enough to understand PEP 639 fields.
+- Package name, version, dependencies, entry points, and runtime behavior stay
+  unchanged.
+
+### 4. Validation & Error Matrix
+
+- Legacy license-table warning -> migrate to an SPDX string and license-files
+  list.
+- Build backend older than the metadata format -> require setuptools 77 or
+  newer before building.
+- Missing license file -> package metadata check fails rather than silently
+  omitting the declared file.
+
+### 5. Good / Base / Bad Cases
+
+- Good: Editable installation succeeds without the old license-table warning
+  and includes the existing `LICENSE` file.
+- Base: CI runs the same compile, unit, and CLI checks after installation.
+- Bad: A metadata migration changes the license text or introduces a version
+  bump and publishing behavior in the same maintenance commit.
+
+### 6. Tests Required
+
+- Parse the TOML and assert the SPDX string, license file, and build-system
+  requirement.
+- Inspect CI installation logs for the removed legacy warning.
+- Run the existing compile, unit, and CLI-help checks.
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```toml
+license = {text = "MIT"}
+```
+
+#### Correct
+
+```toml
+license = "MIT"
+license-files = ["LICENSE"]
+```
+
 ## Scenario: Local Desktop GUI Contract
 
 ### 1. Scope / Trigger
