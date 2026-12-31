@@ -1,6 +1,7 @@
 # Secrets / local config
 config.py
 !veritas/config.py
+!.trellis/scripts/common/config.py
 .env
 *.key
 *.pem
