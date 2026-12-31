@@ -5786,6 +5786,13 @@ def test_web_runner_page_contains_workbench_controls():
     assert "custom-css" in paper_audit.web_runner_page_head_markup("custom-css")
     assert ".drop-zone.dragover" in paper_audit.web_runner_page_styles()
     assert "@media (max-width:900px)" in paper_audit.web_runner_page_styles()
+    assert "--accent:#5667d8" in paper_audit.web_runner_page_styles()
+    assert ".brand-lockup" in paper_audit.web_runner_page_styles()
+    assert ":focus-visible" in paper_audit.web_runner_page_styles()
+    assert "prefers-reduced-motion" in paper_audit.web_runner_page_styles()
+    assert 'class="brand-mark" aria-hidden="true">V</span>' in rendered
+    assert 'class="brand-subtitle">Local paper workbench</p>' in rendered
+    assert 'id="topStatus" class="status">local only</span>' in rendered
     assert 'id="inputDropZone"' in rendered
     assert 'id="inputPath"' in rendered
     assert 'id="pickFileBtn"' in rendered

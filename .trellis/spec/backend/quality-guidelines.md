@@ -396,6 +396,71 @@ if not resolved["ok"]:
 command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-open"]
 ```
 
+## Scenario: Local Web Runner Visual Shell
+
+### 1. Scope / Trigger
+
+- Trigger: The local Web Runner presentation is polished without changing its
+  audit routes, browser scripts, or artifact behavior.
+- Applies to the static HTML and CSS returned by `web_runner_page_styles()` and
+  `web_runner_page_body_markup()`.
+
+### 2. Signatures
+
+- `web_runner_page_styles() -> str`
+- `web_runner_page_body_markup() -> str`
+- `render_web_runner_page() -> str`
+
+### 3. Contracts
+
+- Existing behavior IDs such as `inputPath`, `outputPath`, `startBtn`,
+  `cancelBtn`, `currentRun`, `reportPanel`, `log`, and `runs` must remain
+  stable because browser scripts query them directly.
+- Visual changes use local CSS tokens and static markup. Do not add remote
+  fonts, images, analytics, packages, or network requests.
+- The shell keeps the local-only status visible and presents inputs, current
+  run state, report state, config cells, logs, and history as related cards.
+- Keyboard focus must be visible for text inputs, buttons, and artifact links.
+- Narrow screens must collapse the two-column layout, and reduced-motion users
+  must not receive animation-dependent behavior.
+
+### 4. Validation & Error Matrix
+
+- Missing visual marker -> test failure, without changing runtime API behavior.
+- Missing behavior ID -> test failure because browser event wiring would break.
+- Unsupported browser feature such as `backdrop-filter` -> solid color fallback
+  remains readable through the base background and border tokens.
+
+### 5. Good / Base / Bad Cases
+
+- Good: A skin pass changes colors, spacing, radii, and focus treatment while
+  all existing IDs and scripts remain unchanged.
+- Base: A browser without blur support still sees readable opaque cards.
+- Bad: A visual redesign renames an ID or adds a remote asset to the local page.
+
+### 6. Tests Required
+
+- Rendered-page test asserts all behavior IDs remain present.
+- Rendered-page test asserts the local brand/status marker, token, focus, and
+  reduced-motion rules are present.
+- Compile, CLI help, and the deterministic unit suite remain the release gate.
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```html
+<button id="runAudit">Start</button>
+<link rel="stylesheet" href="https://fonts.example.invalid/ui.css">
+```
+
+#### Correct
+
+```html
+<button id="startBtn" class="primary">Start</button>
+<style>:root { --accent:#5667d8; }</style>
+```
+
 ## Scenario: Local Desktop GUI Contract
 
 ### 1. Scope / Trigger

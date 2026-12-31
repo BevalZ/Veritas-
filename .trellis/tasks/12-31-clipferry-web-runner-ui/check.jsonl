@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/index.md","reason":"Quality-check entry point for the Web Runner module"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Quality gate and deterministic test requirements"}
+{"file":".trellis/spec/guides/index.md","reason":"Cross-layer and reuse checks for static UI contracts"}
