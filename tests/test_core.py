@@ -5788,7 +5788,10 @@ def test_web_runner_page_contains_workbench_controls():
     assert "@media (max-width:900px)" in paper_audit.web_runner_page_styles()
     assert "--accent:#5667d8" in paper_audit.web_runner_page_styles()
     assert ".brand-lockup" in paper_audit.web_runner_page_styles()
-    assert ":focus-visible" in paper_audit.web_runner_page_styles()
+    assert (
+        "input:focus-visible, button:focus-visible, .linkbtn:focus-visible "
+        "{ outline:2px solid var(--accent); outline-offset:2px; }"
+    ) in paper_audit.web_runner_page_styles()
     assert "prefers-reduced-motion" in paper_audit.web_runner_page_styles()
     assert "@media (max-width:560px)" in paper_audit.web_runner_page_styles()
     assert ".path-row input[type=\"text\"] { grid-column:1 / -1; }" in paper_audit.web_runner_page_styles()

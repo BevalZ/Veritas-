@@ -420,7 +420,9 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
   fonts, images, analytics, packages, or network requests.
 - The shell keeps the local-only status visible and presents inputs, current
   run state, report state, config cells, logs, and history as related cards.
-- Keyboard focus must be visible for text inputs, buttons, and artifact links.
+- Inputs (including the fresh-run checkbox), buttons and artifact links use
+  a 2px solid `:focus-visible` outline with a 2px offset. Forced colors can
+  suppress box shadows, so the outline must work on its own.
 - Narrow screens must collapse the two-column layout, and reduced-motion users
   must not receive animation-dependent behavior.
 - At widths up to 560px, path inputs occupy a full row before their picker
