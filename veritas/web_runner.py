@@ -286,10 +286,11 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .status.limited { color:var(--warn); border-color:#ebcf9d; background:#fff3d9; }
 .status.succeeded, .status.complete { color:var(--ok); border-color:rgba(36,122,90,.3); background:#effaf5; }
 .status.failed, .status.canceled { color:var(--danger); border-color:rgba(194,65,75,.3); background:#fff2f3; }
-.hero-strip { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-bottom:12px; }
-.step { border:1px solid var(--line); border-radius:11px; padding:9px; background:rgba(255,255,255,.58); min-height:62px; }
-.step span { display:block; color:var(--muted); font-size:12px; }
-.step strong { display:block; margin-top:3px; font-size:13px; }
+.hero-strip { display:flex; align-items:center; gap:6px; margin:0 0 14px; padding:0; list-style:none; }
+.step { display:flex; align-items:center; gap:5px; font-size:13px; font-weight:600; }
+.step span { display:grid; place-items:center; flex:0 0 18px; height:18px; border-radius:4px; color:var(--accent-strong); background:var(--accent-soft); font-size:12px; }
+.step + .step { flex:1; }
+.step + .step::before { content:""; flex:1; border-top:1px solid var(--line-strong); }
 .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .cell { border:1px solid var(--line); border-radius:11px; padding:9px; min-height:54px; overflow-wrap:anywhere; background:rgba(255,255,255,.48); }
 .cell span { display:block; color:var(--muted); font-size:12px; }
@@ -323,7 +324,7 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .feedback { min-height:34px; border:1px solid var(--line); border-radius:10px; padding:8px; margin-bottom:10px; background:rgba(255,255,255,.56); color:#344054; overflow-wrap:anywhere; }
 .feedback.failed { border-color:rgba(194,65,75,.3); color:var(--danger); background:#fff2f3; }
 .feedback.succeeded { border-color:rgba(36,122,90,.3); color:var(--ok); background:#effaf5; }
-@media (max-width:900px) { main { grid-template-columns:1fr; padding:12px; } header { padding:10px 14px; } #log { height:320px; } .hero-strip, .report-grid { grid-template-columns:1fr; } }
+@media (max-width:900px) { main { grid-template-columns:1fr; padding:12px; } header { padding:10px 14px; } #log { height:320px; } .report-grid { grid-template-columns:1fr; } }
 @media (max-width:560px) { .path-row { grid-template-columns:1fr 1fr; } .path-row input[type="text"] { grid-column:1 / -1; } .path-row.output { grid-template-columns:1fr; } .path-row.output input[type="text"] { grid-column:auto; } .actions > button { flex:1 1 0; } }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior:auto !important; transition-duration:.01ms !important; animation-duration:.01ms !important; } }"""
 
@@ -336,11 +337,11 @@ def web_runner_page_body_markup():
   <div>
     <section>
       <h2>审查任务</h2>
-      <div class="hero-strip" aria-label="workflow">
-        <div class="step"><span>1. 输入</span><strong>选择论文文件或项目目录</strong></div>
-        <div class="step"><span>2. 审查</span><strong>本地启动正式 CLI 流程</strong></div>
-        <div class="step"><span>3. 输出</span><strong>直接打开生成报告</strong></div>
-      </div>
+      <ol class="hero-strip" aria-label="审查流程">
+        <li class="step"><span aria-hidden="true">1</span>选择输入</li>
+        <li class="step"><span aria-hidden="true">2</span>开始审查</li>
+        <li class="step"><span aria-hidden="true">3</span>查看报告</li>
+      </ol>
       <div id="inputDropZone" class="drop-zone">
         <label for="inputPath">输入路径 / 拖拽区域</label>
         <div class="path-row">

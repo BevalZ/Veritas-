@@ -5811,6 +5811,8 @@ def test_web_runner_page_contains_workbench_controls():
     assert 'class="brand-mark" aria-hidden="true">V</span>' in rendered
     assert 'class="brand-subtitle">Local paper workbench</p>' in rendered
     assert 'id="topStatus" class="status">local only</span>' in rendered
+    assert '<ol class="hero-strip" aria-label="审查流程">' in rendered
+    assert rendered.count('<li class="step">') == 3
     assert 'id="inputDropZone"' in rendered
     assert 'id="inputPath"' in rendered
     assert 'id="pickFileBtn"' in rendered
