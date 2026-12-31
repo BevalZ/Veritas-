@@ -17,11 +17,13 @@ Preserve the MIT license, package contents, and existing test workflow.
 
 ## Acceptance Criteria
 
-* [ ] `pyproject.toml` uses SPDX license metadata and an explicit build backend.
-* [ ] Package metadata installation no longer emits the legacy license-table
+* [x] `pyproject.toml` uses SPDX license metadata and an explicit build backend.
+* [x] Package metadata installation no longer emits the legacy license-table
   deprecation warning.
-* [ ] Compile, CLI help, and `git diff --check` pass locally.
-* [ ] Pushed CI passes and its install log is checked for the old warning.
+* [x] Compile, CLI help, and `git diff --check` pass locally.
+* [x] CI run `52955869512` passes and its install log has no old license
+  warning. The separate editable-install informational warning is recorded for
+  future review.
 
 ## Definition of Done
 
