@@ -19,7 +19,12 @@ making path fields full-width and keeping picker actions easy to tap.
 * [x] A narrow-screen media rule exists and targets the path rows and actions.
 * [x] Existing Web Runner behavior IDs remain unchanged.
 * [x] Compile, CLI help, render contract, and `git diff --check` pass.
-* [ ] A focused commit is pushed and CI passes.
+* [x] Commit `88c3614` reached `main` and CI run `52956347109` passed all
+  304 tests. Local verification passed all 26 Web Runner tests and the
+  full 304-test suite.
+* [x] Chromium confirmed the layout at 12 widths from 320px to 1280px
+  with long paths and no horizontal page overflow. At 560px both fields
+  filled their rows. At 561px each field shared a row with its pickers.
 
 ## Definition of Done
 
