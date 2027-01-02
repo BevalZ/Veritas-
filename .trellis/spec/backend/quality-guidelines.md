@@ -429,6 +429,9 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
   must not receive animation-dependent behavior.
 - At widths up to 560px, path inputs occupy a full row before their picker
   controls, while action buttons share the available width.
+- On wider screens, the path fields and adjacent picker buttons align at both
+  edges. Keep the picker labels in sync with the instructions returned for
+  `ambiguous_input_path` and `input_path_not_found`.
 
 ### 4. Validation & Error Matrix
 

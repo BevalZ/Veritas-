@@ -263,15 +263,16 @@ main { display:grid; grid-template-columns:minmax(360px, 520px) minmax(420px, 1f
 section { background:var(--panel); border:1px solid var(--line); border-radius:13px; padding:17px; box-shadow:var(--shadow); }
 h2 { font-size:14px; margin:0 0 12px; font-weight:760; letter-spacing:-.01em; }
 label { display:block; color:var(--muted); font-size:12px; margin:10px 0 5px; }
-input[type="text"] { width:100%; min-height:40px; border:1px solid var(--line); border-radius:10px; padding:8px 11px; font:inherit; background:rgba(255,255,255,.86); color:var(--text); transition:border-color .14s ease, box-shadow .14s ease, background .14s ease; }
+input[type="text"] { width:100%; min-width:0; min-height:36px; border:1px solid var(--line-strong); border-radius:9px; padding:6px 10px; font:inherit; background:var(--surface-2); color:var(--text); }
+input[type="text"]::placeholder { color:var(--muted); opacity:1; }
 input:focus-visible, button:focus-visible, .linkbtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-input[readonly] { background:rgba(248,249,253,.84); color:#2d3851; cursor:default; }
-.drop-zone { border:1px dashed rgba(37,99,235,.36); border-radius:13px; padding:12px; background:rgba(250,251,255,.64); transition:border-color .14s ease, background .14s ease, transform .14s ease; }
+input[type="text"]:focus-visible { background:var(--panel); }
+.drop-zone { border:1px dashed var(--line-strong); border-radius:9px; padding:12px; background:var(--surface-2); transition:border-color .14s ease, background-color .14s ease; }
 .drop-zone:focus-within, .drop-zone.dragover { border-color:var(--accent); background:var(--accent-soft); }
-.drop-zone.dragover { transform:translateY(-1px); }
-.drop-zone input[type="text"] { margin-top:5px; }
+.drop-zone > label { margin-top:0; }
+.drop-zone input[type="text"] { background:var(--panel); }
 .drop-hint { min-height:18px; margin-top:6px; }
-.path-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; align-items:end; }
+.path-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; align-items:stretch; }
 .path-row.output { grid-template-columns:minmax(0,1fr) auto; margin-top:5px; }
 .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .actions { margin-top:12px; display:flex; gap:8px; }
@@ -343,18 +344,18 @@ def web_runner_page_body_markup():
         <li class="step"><span aria-hidden="true">3</span>查看报告</li>
       </ol>
       <div id="inputDropZone" class="drop-zone">
-        <label for="inputPath">输入路径 / 拖拽区域</label>
+        <label for="inputPath">输入路径</label>
         <div class="path-row">
-          <input id="inputPath" type="text" autocomplete="off" readonly placeholder="/path/to/paper-or-folder">
-          <button id="pickFileBtn" type="button">文件</button>
-          <button id="pickDirectoryBtn" type="button">目录</button>
+          <input id="inputPath" type="text" autocomplete="off" readonly placeholder="请选择文件或目录">
+          <button id="pickFileBtn" type="button">选择文件</button>
+          <button id="pickDirectoryBtn" type="button">选择目录</button>
         </div>
         <div id="dropHint" class="muted drop-hint">拖拽文件或目录到这里</div>
       </div>
       <label for="outputPath">输出路径</label>
       <div class="path-row output">
-        <input id="outputPath" type="text" autocomplete="off" readonly placeholder="">
-        <button id="pickOutputBtn" type="button">输出</button>
+        <input id="outputPath" type="text" autocomplete="off" readonly placeholder="选择输入后自动生成">
+        <button id="pickOutputBtn" type="button">选择输出目录</button>
       </div>
       <label class="check"><input id="fresh" type="checkbox"> 从头重跑</label>
       <div class="actions">

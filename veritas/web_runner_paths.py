@@ -84,13 +84,13 @@ def resolve_web_runner_input_path(input_path, search_roots=None, max_matches=8):
         return {
             "ok": False,
             "error": "ambiguous_input_path",
-            "message": "拖拽只提供了文件名，找到多个同名文件；请使用“文件”或“目录”按钮选择完整路径。",
+            "message": "拖拽只提供了文件名，找到多个同名文件。请点击“选择文件”或“选择目录”指定完整路径。",
             "candidates": [str(item) for item in unique[:max_matches]],
         }
     return {
         "ok": False,
         "error": "input_path_not_found",
-        "message": f"路径不存在: {raw}；拖拽只提供了文件名，请使用“文件”或“目录”按钮选择完整路径。",
+        "message": f"未找到拖入的文件或目录“{raw}”。请点击“选择文件”或“选择目录”指定完整路径。",
     }
 
 

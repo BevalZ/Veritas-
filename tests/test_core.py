@@ -5815,10 +5815,11 @@ def test_web_runner_page_contains_workbench_controls():
     assert rendered.count('<li class="step">') == 3
     assert 'id="inputDropZone"' in rendered
     assert 'id="inputPath"' in rendered
-    assert 'id="pickFileBtn"' in rendered
-    assert 'id="pickDirectoryBtn"' in rendered
+    assert 'id="pickFileBtn" type="button">选择文件</button>' in rendered
+    assert 'id="pickDirectoryBtn" type="button">选择目录</button>' in rendered
     assert 'id="outputPath"' in rendered
-    assert 'id="pickOutputBtn"' in rendered
+    assert 'id="pickOutputBtn" type="button">选择输出目录</button>' in rendered
+    assert 'readonly placeholder="选择输入后自动生成"' in rendered
     assert 'id="inputPath" type="text" autocomplete="off" readonly' in rendered
     assert 'id="outputPath" type="text" autocomplete="off" readonly' in rendered
     assert 'id="fresh"' in rendered
@@ -5920,6 +5921,7 @@ def test_resolve_web_runner_input_path_rejects_missing_basename(tmp_path):
 
     assert resolved["ok"] is False
     assert resolved["error"] == "input_path_not_found"
+    assert "“选择文件”或“选择目录”" in resolved["message"]
 
 
 def test_resolve_web_runner_input_path_rejects_ambiguous_basename(tmp_path):
@@ -5934,6 +5936,7 @@ def test_resolve_web_runner_input_path_rejects_ambiguous_basename(tmp_path):
 
     assert resolved["ok"] is False
     assert resolved["error"] == "ambiguous_input_path"
+    assert "“选择文件”或“选择目录”" in resolved["message"]
     assert sorted(Path(item).parent.name for item in resolved["candidates"]) == ["Documents", "Downloads"]
 
 
