@@ -607,3 +607,55 @@ Confirmed the existing mobile layout on main and gave keyboard users a visible f
 ### Status
 
 Both tasks are archived.
+
+
+## Session 19: Audit reliability and read-only draft history
+
+**Date**: 2027-01-02
+**Task**: Audit reliability and read-only draft history
+**Branch**: `main`
+
+### Summary
+
+Archived the audit reliability review and the draft retention task. Verified that Web and desktop users can preview prior versions without changing the live draft or generating new text.
+
+### Main Changes
+
+### Completed work
+
+- The reliability review covered retry behavior, cache consistency, full-batch outage detection and log continuity. Reports and follow-up files are isolated per run when the same output stem is reused.
+- Follow-up saves retain manual edits on disk and in the report editor. Interrupted writes are recovered before reopening. Both clients can browse backups by language and preview an individual revision even if the generation log is absent or damaged.
+- The review is in [the reliability report](../../../docs/reviews/reliability-2027-01-02.md). The separate Web Runner UI task remains in progress.
+
+### Verification
+
+- A clean export of 5f91244 passed all 364 tests, compilation, CLI help and both synthetic replays on CPython 3.11.18 and 3.14.10. Rendered JavaScript passed syntax checks. The preview change added no Ruff findings.
+- Chromium exercised the two local HTTP services at eight viewport widths. Linux Tk under Xvfb handled eight previews and a 104-entry history. Four writers and three readers preserved 80 archives, one live draft and 41 generation records on each Python version.
+- Local synthetic inputs only. No Windows desktop or live provider checks. No push or release.
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0a0f9ec` | (see git log) |
+| `a3b1287` | (see git log) |
+| `e28c766` | (see git log) |
+| `34992e4` | (see git log) |
+| `ada7ea7` | (see git log) |
+| `582ca15` | (see git log) |
+| `d2a6649` | (see git log) |
+| `1a0904e` | (see git log) |
+| `5f91244` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
