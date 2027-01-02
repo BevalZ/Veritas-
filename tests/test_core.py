@@ -5786,6 +5786,18 @@ def test_web_runner_idle_panel_waits_for_run_data():
     assert ".current-actions:empty { display:none; }" in paper_audit.web_runner_page_styles()
 
 
+def test_web_runner_resumes_polling_for_an_existing_run():
+    script = paper_audit.web_runner_page_run_script()
+    assert "watchRun(data.run)" in script
+    assert "watchRun(active)" in script
+    assert "watchRun(e.active_run)" in script
+    assert "if (activeRunId) timer = setTimeout(pollLogs, 1200)" in script
+    assert "setInterval(pollLogs" not in script
+    assert "if (run.status !== 'running') stopWatchingRun()" in script
+    assert "$('startBtn').disabled = false" in script
+    assert "$('cancelBtn').disabled = true" in script
+
+
 def test_web_runner_page_contains_workbench_controls():
     rendered = paper_audit.render_web_runner_page()
 

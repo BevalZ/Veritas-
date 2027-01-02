@@ -310,6 +310,10 @@ result = generate_and_save_followup_draft(
   and `fresh` values; it must not bypass the single-active-run guard.
 - Only one audit run may be active. Extra starts return HTTP 409 with
   `error: "busy"`.
+- In the browser, `watchRun(run)` handles a new run, the running record from
+  `GET /api/runs` after a reload, and the `active_run` returned with `busy`.
+  Start from offset zero, disable duplicate starts, and schedule the next
+  poll only after the current one settles. Stop on completion or `not_found`.
 - History is a convenience index at `.veritas_web/runs.json`; audit artifacts
   remain in the existing CLI output locations.
 - Config status may report booleans such as `api_key_configured`; it must not
@@ -377,6 +381,8 @@ result = generate_and_save_followup_draft(
 - A second active run is rejected; cancel calls `terminate()` and records
   `canceled`.
 - Log polling returns cursor/offset-based lines.
+- Reload during a running audit and check at least two log offsets, then
+  confirm that the final report appears and the start button is enabled.
 - Artifact lookup rejects unknown or unrecorded kinds.
 
 ### 7. Wrong vs Correct

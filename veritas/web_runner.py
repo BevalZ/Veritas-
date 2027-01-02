@@ -435,8 +435,19 @@ $('pickDirectoryBtn').addEventListener('click', () => chooseLocalPath('input_dir
 $('pickOutputBtn').addEventListener('click', () => chooseLocalPath('output_directory'));
 $('cancelBtn').addEventListener('click', async () => {
   if (!activeRunId) return;
-  await api(`/api/runs/${encodeURIComponent(activeRunId)}/cancel`, {method:'POST', body:'{}'});
-  pollLogs();
+  const id = activeRunId;
+  $('cancelBtn').disabled = true;
+  try {
+    await api(`/api/runs/${encodeURIComponent(id)}/cancel`, {method:'POST', body:'{}'});
+    if (activeRunId === id && timer) {
+      clearTimeout(timer);
+      pollLogs();
+    }
+  } catch (e) {
+    if (activeRunId !== id) return;
+    $('cancelBtn').disabled = false;
+    setFeedback(e.message || '取消请求失败，请重试。', 'failed');
+  }
 });
 const dropZone = $('inputDropZone');
 ['dragenter', 'dragover'].forEach(name => dropZone.addEventListener(name, (event) => {
@@ -662,7 +673,6 @@ function renderReportPanel(run) {
   if (retry) retry.addEventListener('click', () => retryRun(active));
 }
 function renderCurrentRun(run) {
-  lastRun = run || lastRun;
   const active = run || {};
   $('currentRun').hidden = !active.input_path;
   $('currentOutput').hidden = !active.output;
@@ -694,20 +704,35 @@ function renderRun(run) {
 
 def web_runner_page_run_script():
     """Return run start, config refresh, and log polling JavaScript."""
-    return """async function startRunWithPayload(payload) {
+    return """function watchRun(run) {
+  activeRunId = run.id;
   $('log').textContent = '';
   logOffset = 0;
+  $('startBtn').disabled = true;
+  $('cancelBtn').disabled = run.status !== 'running';
+  renderCurrentRun(run);
+  setStatus(reportLabel('', run.status), run.status);
+  pollLogs();
+}
+function stopWatchingRun() {
+  activeRunId = null;
+  $('startBtn').disabled = false;
+  $('cancelBtn').disabled = true;
+  refreshRuns();
+}
+async function startRunWithPayload(payload) {
+  if ($('startBtn').disabled) return;
+  $('startBtn').disabled = true;
   try {
     const data = await api('/api/runs', {method:'POST', body: JSON.stringify(payload)});
-    activeRunId = data.run.id;
-    lastRun = data.run;
-    $('cancelBtn').disabled = false;
-    setStatus('running');
-    renderCurrentRun(data.run);
-    if (!timer) timer = setInterval(pollLogs, 1200);
-    pollLogs();
+    watchRun(data.run);
     refreshRuns();
   } catch (e) {
+    if (e.error === 'busy' && e.active_run) {
+      watchRun(e.active_run);
+      return;
+    }
+    $('startBtn').disabled = false;
     setStatus(e.error || 'start failed', 'failed');
     setFeedback(e.message || e.error || JSON.stringify(e), 'failed');
     renderReportPanel({status: 'failed', message: e.message || e.error || JSON.stringify(e)});
@@ -732,9 +757,7 @@ async function refreshRuns() {
   const data = await api('/api/runs');
   $('runs').innerHTML = (data.runs || []).map(renderRun).join('') || '<div class="muted">暂无运行记录</div>';
   const active = (data.runs || []).find(r => r.status === 'running');
-  if (active && !activeRunId) {
-    activeRunId = active.id; logOffset = 0; pollLogs();
-  }
+  if (active && !$('startBtn').disabled) watchRun(active);
 }
 async function refreshConfig() {
   const data = await api('/api/config');
@@ -744,6 +767,7 @@ async function refreshConfig() {
 }
 async function pollLogs() {
   if (!activeRunId) return;
+  timer = null;
   try {
     const data = await api(`/api/runs/${encodeURIComponent(activeRunId)}/logs?offset=${logOffset}`);
     logOffset = data.offset;
@@ -754,16 +778,18 @@ async function pollLogs() {
     const runData = await api(`/api/runs/${encodeURIComponent(activeRunId)}`);
     const run = runData.run;
     renderCurrentRun(run);
-    setStatus(run.status || 'unknown', run.status || '');
-    $('cancelBtn').disabled = run.status !== 'running';
-    if (run.status !== 'running') {
-      activeRunId = null;
-      clearInterval(timer);
-      timer = null;
-      refreshRuns();
-    }
+    setStatus(reportLabel('', run.status), run.status);
+    if (run.status !== 'running') stopWatchingRun();
   } catch (e) {
-    setStatus(e.error || 'error', 'failed');
+    if (e.error === 'not_found') {
+      setStatus('任务不存在', 'failed');
+      setFeedback('找不到当前任务，请重新开始审查。', 'failed');
+      stopWatchingRun();
+    } else {
+      setStatus('正在重连', 'running');
+    }
+  } finally {
+    if (activeRunId) timer = setTimeout(pollLogs, 1200);
   }
 }"""
 
@@ -775,7 +801,6 @@ let activeRunId = null;
 let logOffset = 0;
 let timer = null;
 let selectedInputKind = '';
-let lastRun = null;
 const idleFeedback = $('runFeedback').textContent;
 async function api(path, options={}) {
   const res = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...options});
