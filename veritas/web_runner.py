@@ -260,6 +260,7 @@ h1 { font-size:18px; margin:0; font-weight:780; letter-spacing:-.015em; }
 .brand-mark { display:grid; width:32px; height:32px; place-items:center; border-radius:9px; background:var(--accent); color:#fff; font-size:15px; font-weight:700; }
 .brand-subtitle { margin:1px 0 0; color:var(--muted); font-size:11px; }
 main { display:grid; grid-template-columns:minmax(360px, 520px) minmax(420px, 1fr); gap:18px; padding:22px; max-width:1440px; margin:0 auto; }
+.column { display:flex; flex-direction:column; gap:16px; min-width:0; }
 section { background:var(--panel); border:1px solid var(--line); border-radius:13px; padding:17px; box-shadow:var(--shadow); }
 h2 { font-size:14px; margin:0 0 12px; font-weight:760; letter-spacing:-.01em; }
 label { display:block; color:var(--muted); font-size:12px; margin:10px 0 5px; }
@@ -334,7 +335,14 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .feedback.succeeded { border-color:rgba(36,122,90,.3); color:var(--ok); background:#effaf5; }
 #formError { margin:10px 0 0; }
 #formError:empty { display:none; }
-@media (max-width:900px) { main { grid-template-columns:1fr; padding:12px; } header { padding:10px 14px; } #log { height:320px; } .report-grid { grid-template-columns:1fr; } }
+@media (max-width:900px) {
+  main { grid-template-columns:minmax(0,1fr); gap:16px; padding:12px; }
+  .column { display:contents; }
+  .column > section + section { order:1; }
+  header { padding:10px 14px; }
+  #log { height:320px; }
+  .report-grid { grid-template-columns:1fr; }
+}
 @media (max-width:560px) { .path-row { grid-template-columns:1fr 1fr; } .path-row input[type="text"] { grid-column:1 / -1; } .path-row.output { grid-template-columns:1fr; } .path-row.output input[type="text"] { grid-column:auto; } .actions > button { flex:1 1 0; } }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior:auto !important; transition-duration:.01ms !important; animation-duration:.01ms !important; } }"""
 
@@ -344,7 +352,7 @@ def web_runner_page_body_markup():
     return """<body>
 <header><div class="brand-lockup"><span class="brand-mark" aria-hidden="true">V</span><div><h1>Veritas Web Runner</h1><p class="brand-subtitle">Local paper workbench</p></div></div><span id="topStatus" class="status">local only</span></header>
 <main>
-  <div>
+  <div class="column">
     <section>
       <h2>审查任务</h2>
       <ol class="hero-strip" aria-label="审查流程">
@@ -373,12 +381,12 @@ def web_runner_page_body_markup():
       </div>
       <div id="formError" class="feedback failed" role="alert"></div>
     </section>
-    <section style="margin-top:16px">
+    <section>
       <h2>配置状态</h2>
       <div id="config"><span class="muted">正在读取配置…</span></div>
     </section>
   </div>
-  <div>
+  <div class="column">
     <section>
       <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">当前运行</h2><span id="runStatus" class="status">待开始</span></div>
       <div id="currentRun" class="current-card" hidden><span>输入</span><strong></strong></div>
@@ -396,7 +404,7 @@ def web_runner_page_body_markup():
       </div>
       <div id="log" role="region" aria-label="运行日志"></div>
     </section>
-    <section style="margin-top:16px">
+    <section>
       <h2>最近运行</h2>
       <div id="runs"></div>
     </section>
