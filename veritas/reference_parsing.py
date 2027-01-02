@@ -348,10 +348,10 @@ def build_reference_query(ref):
 
 def reference_cache_key(ref):
     query = build_reference_query(ref)
-    if query.get("doi"):
-        return "doi:" + query["doi"]
-    key = f"{_normalize_title(query.get('title'))}|{query.get('year', '')}"
-    return "title:" + hashlib.sha256(key.encode("utf-8", errors="ignore")).hexdigest()[:24]
+    # A verification result scores the cited metadata, not just the identifier.
+    fields = ("doi", "title", "author", "year", "container", "bibliographic")
+    key = "\n".join(str(query.get(k) or "") for k in fields)
+    return "reference:v2:" + hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
 def _crossref_work_to_match(work):
@@ -532,7 +532,7 @@ def _score_reference_match(ref, match):
         score += min(title_sim, 1.0) * 0.62
         score += min(author_sim, 1.0) * 0.14
         score += min(container_sim, 1.0) * 0.08
-    if title_sim < 0.45 and not ref_doi:
+    if title_sim < 0.45 and (not ref_doi or (query.get("title") and match.get("title"))):
         problems.append("title_low_similarity")
     ref_year = query.get("year")
     match_year = _reference_year(match.get("year", ""))
@@ -545,7 +545,7 @@ def _score_reference_match(ref, match):
         else:
             problems.append("year_mismatch")
             score -= 0.1
-    elif ref_year and not match_year:
+    elif ref_year and not match_year and match.get("source") != "DOI landing page":
         problems.append("year_missing_in_source")
     if (
         not ref_doi

@@ -390,7 +390,16 @@ result = generate_and_save_followup_draft(
   `--json --no-open`, optional `-o`, and optional `--fresh`.
 - A second active run is rejected; cancel calls `terminate()` and records
   `canceled`.
-- Log polling returns cursor/offset-based lines.
+- Log offsets count all lines since the start. Keep the latest 2,000 lines.
+  For an offset behind that window, return the retained lines and the exact
+  missing count in optional `dropped`. Reject non-integer offsets with HTTP
+  400 `invalid_offset`. Drain terminal output when `log_count > logOffset`.
+- Exercise a failed and limited retry over an existing complete report.
+  Compare each file with its pre-launch metadata and publish the finished
+  state with only the files written by that run. Reopening the history index
+  must not discover unchanged files on a completed retry.
+- A history index I/O error warns once in the log. Keep monitoring the
+  child and release the active slot even if its output directory vanishes.
 - Reload during a running audit and check at least two log offsets, then
   confirm that the final report appears and the start button is enabled.
 - Scroll up and select an earlier line. Verify that new lines preserve the

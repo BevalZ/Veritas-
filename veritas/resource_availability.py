@@ -56,6 +56,12 @@ def verify_resource_availability_from_namespace(namespace, resource, timeout=10)
         }
 
 
+def _reusable_availability(result):
+    return isinstance(result, dict) and result.get("status") in (
+        "available", "unavailable", "access_restricted", "malformed"
+    )
+
+
 def audit_resources_from_namespace(namespace, text, online=True, timeout=10, cache=None):
     verifier = _namespace_value(namespace, "verify_resource_availability")
     if not callable(verifier):
@@ -68,9 +74,11 @@ def audit_resources_from_namespace(namespace, text, online=True, timeout=10, cac
         if online:
             cache_key = resource["url"].lower()
             result = resource_cache.get(cache_key)
-            if not result:
+            if not _reusable_availability(result):
+                resource_cache.pop(cache_key, None)
                 result = verifier(resource, timeout=timeout)
-                resource_cache[cache_key] = result
+                if _reusable_availability(result):
+                    resource_cache[cache_key] = result
             resource["availability"] = result
             checked += 1
             if result.get("status") in {"unavailable", "access_restricted", "malformed", "error"}:

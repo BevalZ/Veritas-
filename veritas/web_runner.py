@@ -66,6 +66,9 @@ def _web_runner_safe_run(run):
     public = dict(run or {})
     public.pop("_process", None)
     public.pop("_cancel_requested", None)
+    public.pop("_previous_artifacts", None)
+    if "logs" in public:
+        public["logs"] = list(public["logs"] or [])
     return public
 
 
@@ -807,20 +810,25 @@ async function refreshConfig() {
     $('config').querySelector('button').addEventListener('click', refreshConfig, {once:true});
   }
 }
+async function readRunLogs() {
+  const data = await api(`/api/runs/${encodeURIComponent(activeRunId)}/logs?offset=${logOffset}`);
+  if (data.lines && data.lines.length) {
+    const log = $('log');
+    const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
+    if (data.dropped) log.append('较早的 ' + data.dropped + ' 行日志已超出保留范围。\\n');
+    log.append(data.lines.join('\\n') + '\\n');
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+  logOffset = data.offset;
+}
 async function pollLogs() {
   if (!activeRunId) return;
   timer = null;
   try {
-    const data = await api(`/api/runs/${encodeURIComponent(activeRunId)}/logs?offset=${logOffset}`);
-    logOffset = data.offset;
-    if (data.lines && data.lines.length) {
-      const log = $('log');
-      const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
-      log.append(data.lines.join('\\n') + '\\n');
-      if (atBottom) log.scrollTop = log.scrollHeight;
-    }
+    await readRunLogs();
     const runData = await api(`/api/runs/${encodeURIComponent(activeRunId)}`);
     const run = runData.run;
+    if (run.status !== 'running' && run.log_count > logOffset) await readRunLogs();
     renderCurrentRun(run);
     setStatus(reportLabel('', run.status), run.status);
     if (run.status !== 'running') stopWatchingRun();

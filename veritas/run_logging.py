@@ -1,11 +1,13 @@
 """Run logging, progress, and resume-event helpers."""
 
 import builtins
+import hashlib
 import json
 import time
 from pathlib import Path
 
 from .file_utils import _safe_name
+from .project_files import find_project_files
 
 __all__ = [
     "get_output_base",
@@ -129,6 +131,24 @@ def detect_pdf_input(input_path, pdf_suffixes=None):
     return False
 
 
+def extraction_fingerprint(input_path):
+    """Identify the selected documents, including additions and renames."""
+    root = Path(input_path)
+    digest = hashlib.sha256()
+    try:
+        files = find_project_files(root)[1] if root.is_dir() else [root]
+        for path in files:
+            content = hashlib.sha256()
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    content.update(block)
+            digest.update(path.relative_to(root).as_posix().encode("utf-8", "surrogateescape"))
+            digest.update(b"\0" + content.digest())
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
 def extract_cache_matches(cached_extract, input_path, use_mineru, cache_version):
     """Return whether a stage-1 extraction cache matches the current run."""
     if not isinstance(cached_extract, dict):
@@ -137,12 +157,21 @@ def extract_cache_matches(cached_extract, input_path, use_mineru, cache_version)
         cached_extract.get("input") == str(Path(input_path).resolve())
         and cached_extract.get("use_mineru") == use_mineru
         and cached_extract.get("cache_version") == cache_version
+        and bool(cached_extract.get("input_fingerprint"))
+        and cached_extract["input_fingerprint"] == extraction_fingerprint(input_path)
     )
 
 
 def stage1_extract_cache_state(cached_extract, input_path, use_mineru_default, cache_version):
     """Return normalized stage-1 extraction state for a matching cache payload."""
     if not extract_cache_matches(cached_extract, input_path, use_mineru_default, cache_version):
+        return None
+    if not isinstance(cached_extract.get("full_text"), str) or not cached_extract["full_text"].strip():
+        return None
+    file_texts = cached_extract.get("file_texts", [])
+    if not isinstance(cached_extract.get("meta"), dict) or not isinstance(file_texts, list):
+        return None
+    if not all(isinstance(item, dict) for item in file_texts):
         return None
     return {
         "full_text": cached_extract.get("full_text", ""),
@@ -167,6 +196,7 @@ def extract_cache_payload(
     timestamp = timestamp_func or (lambda: time.strftime("%F %T"))
     return {
         "input": str(Path(input_path).resolve()),
+        "input_fingerprint": extraction_fingerprint(input_path),
         "cache_version": cache_version,
         "use_mineru": use_mineru,
         "mineru_lang": mineru_lang,
@@ -332,7 +362,8 @@ def llm_chunk_cache_read_state(
     """Return cache status for one text-LLM chunk and record resume events."""
     chunk_cache = Path(llm_cache_dir) / f"chunk_{chunk_idx:04d}.json"
     cached = json_load(chunk_cache) if allow_llm_cache_read else None
-    if cached and cached.get("status") == "ok" and cached.get("report") and not cached.get("report", {}).get("parse_error"):
+    report = cached.get("report") if isinstance(cached, dict) else None
+    if isinstance(report, dict) and report and not report.get("parse_error") and cached.get("status") == "ok":
         resume_event_func(
             resume_dir,
             "stage3_llm_chunk",
@@ -453,7 +484,9 @@ def llm_merge_done_detail(report, meta):
 def online_cache_state(resume_dir, filename, no_resume, json_load):
     """Build and load a resume-scoped online-check cache."""
     path = Path(resume_dir) / filename
-    cache = {} if no_resume else (json_load(path, {}) or {})
+    cache = {} if no_resume else json_load(path, {})
+    if not isinstance(cache, dict):
+        cache = {}
     return {
         "no_resume": bool(no_resume),
         "path": path,

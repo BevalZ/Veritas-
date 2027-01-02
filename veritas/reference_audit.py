@@ -76,6 +76,16 @@ def _reference_audit_status(issues, refs, online, effective_online_limit):
     return status
 
 
+def _reusable_verification(result):
+    return (
+        isinstance(result, dict)
+        and result.get("online_status") in ("verified", "likely", "weak", "not_found")
+        and not result.get("source_errors")
+        and isinstance(result.get("problems", []), list)
+        and isinstance(result.get("matched_sources", []), list)
+    )
+
+
 def audit_references_from_namespace(namespace, references_text, online=False, online_limit=50, timeout=10, cache=None):
     """Reference plausibility check with optional online scholarly database verification."""
     parse = _namespace_value(namespace, "parse_references", parse_references)
@@ -97,9 +107,10 @@ def audit_references_from_namespace(namespace, references_text, online=False, on
             if idx <= effective_online_limit:
                 cache_key = cache_key_for(ref)
                 online_result = online_cache.get(cache_key)
-                if online_result:
+                if _reusable_verification(online_result):
                     ref["online"] = online_result
                 else:
+                    online_cache.pop(cache_key, None)
                     fetch_jobs.append((idx, ref, cache_key))
             else:
                 ref["online"] = _reference_online_skipped_result(ref, query_for)
@@ -117,7 +128,8 @@ def audit_references_from_namespace(namespace, references_text, online=False, on
                         online_result = future.result()
                     except Exception as e:
                         online_result = _reference_online_error_result(ref, e, query_for, brief_text)
-                    online_cache[cache_key] = online_result
+                    if _reusable_verification(online_result):
+                        online_cache[cache_key] = online_result
                     ref["online"] = online_result
 
         online_checked = sum(

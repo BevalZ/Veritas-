@@ -387,7 +387,11 @@ if dependency:
   - Known publisher or official journal search pages inferred from `container_hint`, title, and raw reference text.
   - OCR-tolerant title variants, including the title tail without the first word for long titles.
 - Official-site matches must be scored only when the page text contains enough title tokens and a compatible year when available.
-- A DOI landing page with an exact DOI match can verify the DOI even if metadata APIs fail.
+- Require title evidence on a DOI landing page. HTTP success by itself
+  cannot verify a paper. When lookup failed, keep the source error without
+  claiming the DOI was missing.
+- Key verification results by the citation metadata as well as DOI. Ignore
+  cached `error` or partial source failures and retry on the next online run.
 - If all primary sources fail with provider errors, do not mask the outage by silently degrading; keep `online_status == "error"` unless another source returns a real match.
 
 ### 4. Validation & Error Matrix
@@ -402,6 +406,20 @@ if dependency:
 - Unit test official-site fallback verifies a reference when Crossref/OpenAlex/PubMed return no matches.
 - Unit test OCR-damaged first title word still searches with a title-tail variant.
 - Unit test publisher rule coverage for domain-specific official sites that appear in real fixtures.
+
+## Resume after a changed input or interrupted lookup
+
+- `extract_cache_matches` checks a content fingerprint of the selected
+  documents, including relative names. Version 8 invalidates older entries.
+  Exercise edits of the same byte length, added and removed supplements,
+  generated reports and a change of MinerU language.
+- With `--llm-cache-only` skip text-model preflight and generation. An absent
+  or malformed single-chunk result yields `cache_only_miss`. A successful
+  cache-only run remains limited. Reject `--fresh` together with this flag
+  before cleaning any cache.
+- On resource provider errors preserve the current diagnostic, discard
+  stale error entries, and recheck on the next run. Keep a genuine 404
+  distinct from a failed network request. Test with injected providers.
 
 ## Scenario: Per-Run Workspace
 

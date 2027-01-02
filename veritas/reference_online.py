@@ -176,15 +176,14 @@ def lookup_official_site_reference_from_namespace(namespace, ref, timeout=10):
         doi_url = "https://doi.org/" + urllib.parse.quote(query["doi"], safe="/")
         data, _ = http_request(doi_url, "GET", headers={"Accept": "text/html,*/*;q=0.8"}, timeout=timeout)
         page_text = html_to_text(data)
-        title = html_title(data) or query.get("title") or query.get("doi")
-        if query.get("doi") or page_matches(ref, page_text):
+        if page_matches(ref, page_text):
             matches.append({
                 "source": "DOI landing page",
-                "title": query.get("title") or title,
-                "year": query.get("year"),
+                "title": html_title(data) or query.get("title"),
+                "year": "",
                 "doi": query.get("doi"),
-                "authors": [query.get("author")] if query.get("author") else [],
-                "container": query.get("container"),
+                "authors": [],
+                "container": "",
                 "url": doi_url,
                 "retracted": False,
                 "official_site": True,
@@ -251,7 +250,7 @@ def verify_reference_online_from_namespace(namespace, ref, timeout=10):
     best = scored[0] if scored else None
     confidence = float(best.get("match_score", 0.0)) if best else 0.0
     problems = []
-    if not scored:
+    if not scored and not source_errors:
         problems.append("doi_not_found" if query.get("doi") else "no_online_match")
     if source_errors and not scored and not standard_sources_ok:
         problems.append("all_sources_error")

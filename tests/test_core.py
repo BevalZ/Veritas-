@@ -682,6 +682,7 @@ def test_extract_cache_matches_requires_input_mineru_and_version(tmp_path):
     input_path.write_text("pdf", encoding="utf-8")
     cached = {
         "input": str(input_path.resolve()),
+        "input_fingerprint": veritas.run_logging.extraction_fingerprint(input_path),
         "use_mineru": True,
         "cache_version": 7,
     }
@@ -700,6 +701,7 @@ def test_stage1_extract_cache_state_normalizes_matching_cache(tmp_path):
     file_texts = [{"file": "paper.pdf", "text": "abc"}]
     cached = {
         "input": str(input_path.resolve()),
+        "input_fingerprint": veritas.run_logging.extraction_fingerprint(input_path),
         "use_mineru": True,
         "cache_version": 7,
         "full_text": "abc",
@@ -723,6 +725,7 @@ def test_stage1_extract_cache_state_rejects_mismatched_cache(tmp_path):
     input_path.write_text("pdf", encoding="utf-8")
     cached = {
         "input": str(input_path.resolve()),
+        "input_fingerprint": veritas.run_logging.extraction_fingerprint(input_path),
         "use_mineru": True,
         "cache_version": 7,
         "full_text": "abc",
@@ -751,6 +754,7 @@ def test_extract_cache_payload_records_stage1_cache_fields(tmp_path):
 
     assert payload == {
         "input": str(input_path.resolve()),
+        "input_fingerprint": veritas.run_logging.extraction_fingerprint(input_path),
         "cache_version": 7,
         "use_mineru": True,
         "mineru_lang": "ch",
@@ -7788,3 +7792,229 @@ def test_load_existing_followups_reads_saved_files(tmp_path):
     assert loaded["identity"]["title"] == "Confirmed"
     assert loaded["drafts"]["pubpeer_comment"]["text"] == "Existing PubPeer draft"
     assert "journal_letter" not in loaded["drafts"]
+
+
+def test_resume_fingerprint_detects_same_size_edits_and_project_membership(tmp_path):
+    paper = tmp_path / "paper.txt"
+    paper.write_text("first", encoding="utf-8")
+
+    def cache(path):
+        return paper_audit.extract_cache_payload(path, 8, False, "ch", "first", {}, [])
+
+    def matches(payload, path):
+        return paper_audit.extract_cache_matches(payload, path, False, 8)
+
+    single, project = cache(paper), cache(tmp_path)
+    assert matches(single, paper) and matches(project, tmp_path)
+    (tmp_path / "paper.audit.md").write_text("generated", encoding="utf-8")
+    history = tmp_path / ".paper_audit_runs"
+    history.mkdir()
+    (history / "archive.txt").write_text("generated", encoding="utf-8")
+    assert matches(project, tmp_path)
+    paper.write_text("other", encoding="utf-8")
+    assert not matches(single, paper) and not matches(project, tmp_path)
+    paper.write_text("first", encoding="utf-8")
+    assert matches(project, tmp_path)
+    extra = tmp_path / "data.csv"
+    extra.write_text("value", encoding="utf-8")
+    assert not matches(project, tmp_path)
+    expanded = cache(tmp_path)
+    extra.unlink()
+    assert not matches(expanded, tmp_path)
+    assert not matches({k: v for k, v in single.items() if k != "input_fingerprint"}, paper)
+    assert paper_audit.stage1_extract_cache_state(dict(single, meta="broken"), paper, False, 8) is None
+
+
+def test_reference_resume_retries_outages_and_separates_titles(monkeypatch):
+    text = "References\n1. Smith J. Reliable cancer marker discovery. Nature Medicine. 2020. doi:10.1000/abc"
+    calls = []
+
+    def verify(ref, timeout):
+        calls.append(ref)
+        if len(calls) == 1:
+            raise TimeoutError("temporary")
+        return {"online_status": "verified", "matched_sources": [], "problems": []}
+
+    monkeypatch.setattr(paper_audit, "verify_reference_online", verify)
+    cache = {}
+    first = paper_audit.audit_references(text, online=True, cache=cache)
+    assert paper_audit.coverage_blocking_failure({"reference_audit": first})[0] == "reference_lookup"
+    assert not cache
+    key = paper_audit.reference_cache_key(calls[0])
+    cache[key] = {"online_status": "error"}
+    for _ in range(2):
+        result = paper_audit.audit_references(text, online=True, cache=cache)
+        assert result["references"][0]["online"]["online_status"] == "verified"
+    assert len(calls) == 2
+    paper_audit.audit_references(text.replace("marker discovery", "cohort study"), online=True, cache=cache)
+    assert len(calls) == 3
+    assert len(cache) == 2
+
+
+def test_resource_resume_ignores_cached_and_live_errors(monkeypatch):
+    url = "https://github.com/example/paper"
+    calls = []
+
+    def verify(resource, timeout):
+        calls.append(resource)
+        return {"status": "error" if len(calls) == 1 else "available"}
+
+    monkeypatch.setattr(paper_audit, "verify_resource_availability", verify)
+    cache = {url: {"status": "error"}}
+    first = paper_audit.audit_resources(url, cache=cache)
+    assert first["status"] == "error" and not cache
+    assert paper_audit.audit_resources(url, cache=cache)["status"] == "ok"
+    assert paper_audit.audit_resources(url, cache=cache)["status"] == "ok"
+    assert len(calls) == 2
+
+
+def test_doi_landing_page_needs_paper_evidence(monkeypatch):
+    ref = {"title_hint": "Reliable cancer marker discovery", "year": "2020", "doi": "10.1000/abc"}
+    monkeypatch.setattr(paper_audit, "_official_site_search_urls", lambda _: [])
+    for name in ("lookup_crossref_reference", "lookup_openalex_reference", "lookup_pubmed_reference"):
+        monkeypatch.setattr(paper_audit, name, lambda *a, **kw: [])
+    monkeypatch.setattr(paper_audit, "_http_request", lambda *a, **kw: (b"<title>Service unavailable</title>", 200))
+    assert paper_audit.lookup_official_site_reference(ref) == []
+    assert paper_audit.verify_reference_online(ref)["online_status"] != "verified"
+    html = b"<title>Reliable cancer marker discovery</title><p>Reliable cancer marker discovery. 2020</p>"
+    monkeypatch.setattr(paper_audit, "_http_request", lambda *a, **kw: (html, 200))
+    assert paper_audit.verify_reference_online(ref)["online_status"] == "verified"
+
+
+def test_reference_outage_is_not_evidence_of_missing_doi(monkeypatch):
+    def offline(*args, **kwargs):
+        raise TimeoutError("network unavailable")
+
+    for name in ("lookup_crossref_reference", "lookup_openalex_reference", "lookup_pubmed_reference"):
+        monkeypatch.setattr(paper_audit, name, offline)
+    result = paper_audit.verify_reference_online({"doi": "10.1000/test", "title_hint": "A full paper title"})
+    assert result["online_status"] == "error"
+    assert result["problems"] == ["all_sources_error"]
+
+
+def test_single_text_cache_only_never_calls_model(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(paper_audit, "call_llm", lambda *_: calls.append("called"))
+    args = types.SimpleNamespace(max_chars=4096, llm_cache_only=True)
+    for invalid in (None, [], {"status": "failed"}, {"report": {"parse_error": True}}):
+        if invalid is not None:
+            paper_audit._json_save(next(tmp_path.glob("llm_*")) / "chunk_0000.json", invalid)
+        stage = paper_audit._run_text_llm_review_stage("Text", args, tmp_path, True, True, {}, {}, [], "")
+        assert stage.failure.error_class == "cache_only_miss"
+    valid = {"summary": "cached", "risk_level": "低", "checks": []}
+    paper_audit._json_save(next(tmp_path.glob("llm_*")) / "chunk_0000.json", {"report": valid})
+    stage = paper_audit._run_text_llm_review_stage("Text", args, tmp_path, True, False, {}, {}, [], "")
+    assert stage.report == valid
+    assert not calls
+
+
+def test_web_runner_absolute_log_offsets_survive_rollover_and_restart(tmp_path):
+    state = paper_audit.WebRunnerState(tmp_path / "history.json")
+    state.runs["r"] = {"id": "r", "status": "succeeded", "logs": []}
+    for n in range(2000):
+        state._append_log("r", str(n))
+    assert state.logs_since("r", 1999)["lines"] == ["1999"]
+    for n in range(2000, 2003):
+        state._append_log("r", str(n))
+    update = state.logs_since("r", 2000)
+    assert update["lines"] == ["2000", "2001", "2002"]
+    assert state.logs_since("r", update["offset"])["lines"] == []
+    lagged = state.logs_since("r", 1)
+    assert lagged["dropped"] == 2 and lagged["offset"] == 2003
+    assert lagged["lines"] == [str(n) for n in range(3, 2003)]
+    state.discover_artifacts("r")
+    restored = paper_audit.WebRunnerState(state.history_path)
+    assert restored.logs_since("r", 1) == lagged
+    assert "run.log_count > logOffset" in paper_audit.web_runner_page_run_script()
+
+
+def _simulate_runner_process(monkeypatch, state, input_path, output, on_start, returncode):
+    def spawn(*args, **kw):
+        on_start()
+        return types.SimpleNamespace(stdout=io.StringIO("done\n"), wait=lambda: returncode)
+
+    monkeypatch.setattr(paper_audit.subprocess, "Popen", spawn)
+    data, code = state.start_run(str(input_path), output=str(output))
+    assert code == 200
+    rid = data["run"]["id"]
+    _wait_for_test(lambda: state.get_run(rid)["status"] != "running")
+    assert state.active_run_id is None
+    return state.get_run(rid)
+
+
+def test_web_runner_reused_output_excludes_previous_report_files(tmp_path, monkeypatch):
+    paper = tmp_path / "paper.txt"
+    paper.write_text("paper", encoding="utf-8")
+    state = paper_audit.WebRunnerState(tmp_path / "history.json")
+    (tmp_path / "out.audit.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "out.limited.html").write_text("old", encoding="utf-8")
+    for suffix, code in (("failed", 1), ("limited", 0)):
+        target = tmp_path / f"out.{suffix}.json"
+        run = _simulate_runner_process(
+            monkeypatch, state, paper, tmp_path / "out",
+            lambda target=target, suffix=suffix: target.write_text(json.dumps({"report_type": suffix}), encoding="utf-8"),
+            code,
+        )
+        assert run["report_type"] == suffix
+        assert set(run["artifacts"]) == {"json", "folder"}
+        assert state.artifact_target(run["id"], "html") == (None, "not_recorded")
+    empty = _simulate_runner_process(monkeypatch, state, paper, tmp_path / "out", lambda: None, 1)
+    assert empty["report_type"] == "" and set(empty["artifacts"]) == {"folder"}
+    restored = paper_audit.WebRunnerState(state.history_path)
+    assert restored.discover_artifacts(empty["id"])["report_type"] == ""
+
+
+def test_web_runner_unwritable_history_does_not_block_jobs(tmp_path, monkeypatch):
+    paper = tmp_path / "paper.txt"
+    paper.write_text("paper", encoding="utf-8")
+    state = paper_audit.WebRunnerState(paper / "bad" / "history.json")
+    for _ in range(2):
+        run = _simulate_runner_process(monkeypatch, state, paper, tmp_path / "out", lambda: None, 0)
+        assert run["status"] == "succeeded"
+        assert run["logs"].count(run["history_warning"]) == 1
+        assert run["logs"][-1] == "done"
+
+
+def test_web_runner_artifact_io_failure_releases_slot(tmp_path, monkeypatch):
+    paper = tmp_path / "paper.txt"
+    paper.write_text("paper", encoding="utf-8")
+    state = paper_audit.WebRunnerState(tmp_path / "history.json")
+
+    def missing(run):
+        raise OSError("output unavailable")
+
+    monkeypatch.setattr(state, "_collect_artifacts", missing)
+    run = _simulate_runner_process(monkeypatch, state, paper, tmp_path / "out", lambda: None, 1)
+    assert run["status"] == "failed" and "无法读取报告目录" in run["message"]
+
+
+def test_cache_only_cli_skips_preflight_and_rejects_fresh_before_cleanup(tmp_path):
+    source = tmp_path / "paper.txt"
+    source.write_text("Local text for a deterministic audit. " * 40, encoding="utf-8")
+    entry = Path(__file__).resolve().parents[1] / "paper_audit.py"
+    command = [
+        sys.executable, str(entry), str(source), "--llm-cache-only",
+        "--no-reference-online", "--no-resource-online", "--json", "--no-open",
+    ]
+    # Use an empty local config and forbid outbound requests even on a regression.
+    script = (
+        "import sys, types, socket, runpy, pathlib\n"
+        "def offline(*args, **kwargs): raise AssertionError('unexpected network access')\n"
+        "socket.socket.connect = offline\n"
+        "sys.modules['config'] = types.ModuleType('config')\n"
+        "sys.argv = sys.argv[1:]\n"
+        "sys.path.insert(0, str(pathlib.Path(sys.argv[0]).parent))\n"
+        "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    )
+    command[1:1] = ["-c", script]
+    options = {"cwd": tmp_path, "capture_output": True, "timeout": 20, "env": {"PYTHONUTF8": "1"}}
+    result = subprocess.run(command, **options)
+    assert result.returncode != 0
+    diagnostic = json.loads(next(tmp_path.glob("*.failed.json")).read_text(encoding="utf-8"))
+    assert diagnostic["failure"]["error_class"] == "cache_only_miss"
+    assert not list(tmp_path.glob("*.audit.*"))
+    saved = next(tmp_path.rglob("stage1_extract.json"))
+    before = saved.read_bytes()
+    conflict = subprocess.run([*command, "--fresh"], **options)
+    assert conflict.returncode == 2 and b"--llm-cache-only" in conflict.stderr
+    assert saved.read_bytes() == before

@@ -439,7 +439,7 @@ except Exception:
 # LLM运行参数：由CLI覆盖。默认保守，避免一次请求无限阻塞。
 LLM_TIMEOUT = 45
 LLM_RETRIES = 1
-EXTRACT_CACHE_VERSION = 7
+EXTRACT_CACHE_VERSION = 8
 MIN_IMAGE_BYTES = 5000
 IMAGE_SEMANTIC_CACHE_VERSION = 3
 
@@ -1172,6 +1172,8 @@ def web_runner_config_status():
 class WebRunnerState:
     """State boundary for the local browser runner."""
 
+    LOG_LIMIT = 2000
+
     def __init__(self, history_path=None):
         self.history_path = _web_runner_history_path(history_path)
         self.lock = threading.Lock()
@@ -1195,7 +1197,16 @@ class WebRunnerState:
         except Exception:
             self.runs = {}
 
-    def _save_history(self):
+    def _save_history(self, run):
+        # The convenience index must never strand a subprocess without a watcher.
+        try:
+            self._write_history()
+        except OSError as exc:
+            if not run.get("history_warning"):
+                run["history_warning"] = f"无法保存运行历史（{type(exc).__name__}），本次记录可能仅在当前会话可用。"
+                self._record_line(run, run["history_warning"])
+
+    def _write_history(self):
         self.history_path.parent.mkdir(parents=True, exist_ok=True)
         items = [_web_runner_safe_run(run) for run in self.runs.values()]
         items.sort(key=lambda item: item.get("started_at") or "", reverse=True)
@@ -1222,20 +1233,29 @@ class WebRunnerState:
             run = self.runs.get(run_id)
             if not run:
                 return
-            logs = run.setdefault("logs", [])
-            logs.append(line)
-            if len(logs) > 2000:
-                del logs[: len(logs) - 2000]
-            run["log_count"] = len(logs)
+            self._record_line(run, line)
+
+    def _record_line(self, run, line):
+        logs = run.setdefault("logs", [])
+        run["log_count"] = max(run.get("log_count", 0), len(logs)) + 1
+        logs.append(line)
+        if len(logs) > self.LOG_LIMIT:
+            del logs[:-self.LOG_LIMIT]
 
     def logs_since(self, run_id, offset=0):
         with self.lock:
             run = self.runs.get(str(run_id))
             if not run:
                 return None
-            logs = list(run.get("logs") or [])
-        start = max(0, int(offset or 0))
-        return {"ok": True, "run_id": str(run_id), "offset": len(logs), "lines": logs[start:]}
+            logs = run.get("logs") or []
+            end = max(run.get("log_count", 0), len(logs))
+            first = end - len(logs)
+            start = max(0, int(offset or 0))
+            lines = logs[max(0, start - first):]
+        result = {"ok": True, "run_id": str(run_id), "offset": end, "lines": lines}
+        if start < first:
+            result["dropped"] = first - start
+        return result
 
     def start_run(self, input_path, output=None, fresh=False):
         prepared = web_runner_start_command_from_namespace(globals(), input_path, output=output, fresh=fresh)
@@ -1267,9 +1287,14 @@ class WebRunnerState:
                 "artifacts": {},
                 "report_type": "",
             }
+            run["_previous_artifacts"] = {
+                path: self._file_stamp(path)
+                for _, paths in self._artifact_candidates(run)
+                for path in paths.values()
+            }
             self.runs[run_id] = run
             self.active_run_id = run_id
-            self._save_history()
+            self._save_history(run)
 
         try:
             process = subprocess.Popen(
@@ -1285,17 +1310,19 @@ class WebRunnerState:
             with self.lock:
                 run = self.runs[run_id]
                 run["status"] = "failed"
+                run["artifacts_checked"] = True
+                run.pop("_previous_artifacts", None)
                 run["finished_at"] = _web_runner_now()
                 run["message"] = f"{type(e).__name__}: {_brief_text(str(e), 240)}"
                 self.active_run_id = None
-                self._save_history()
+                self._save_history(run)
             return {"ok": False, "error": "start_failed", "run": self.get_run(run_id)}, 500
 
         with self.lock:
             run = self.runs[run_id]
             run["_process"] = process
             run["pid"] = getattr(process, "pid", None)
-            self._save_history()
+            self._save_history(run)
 
         thread = threading.Thread(target=self._watch_process, args=(run_id, process), daemon=True)
         thread.start()
@@ -1310,7 +1337,7 @@ class WebRunnerState:
             returncode = process.wait()
         except Exception as e:
             self._append_log(run_id, f"[web-runner] {type(e).__name__}: {_brief_text(str(e), 240)}")
-            returncode = getattr(process, "returncode", 1)
+            returncode = getattr(process, "returncode", None) or 1
         self._finish_run(run_id, returncode)
 
     def _finish_run(self, run_id, returncode):
@@ -1318,22 +1345,32 @@ class WebRunnerState:
             run = self.runs.get(run_id)
             if not run:
                 return
+            run.pop("_process", None)
+            run = dict(run)
             canceled = bool(run.get("_cancel_requested"))
             run["returncode"] = returncode
             run["finished_at"] = _web_runner_now()
             if canceled:
                 run["status"] = "canceled"
                 run["message"] = "已取消。本输入的断点续作缓存会在下次重新运行时继续复用。"
-            elif int(returncode or 0) == 0:
+            elif returncode == 0:
                 run["status"] = "succeeded"
                 run["message"] = "审查完成"
             else:
                 run["status"] = "failed"
                 run["message"] = f"审查失败，退出码 {returncode}"
-            run.pop("_process", None)
+        # Publish the outcome and its files together, after the last output line.
+        try:
+            run.update(self._collect_artifacts(run))
+        except (OSError, RuntimeError) as exc:
+            run["artifacts_checked"] = True
+            run["message"] += f"。无法读取报告目录（{type(exc).__name__}），请检查输出路径。"
+        run.pop("_previous_artifacts", None)
+        with self.lock:
+            self.runs[run_id] = run
             if self.active_run_id == run_id:
                 self.active_run_id = None
-        self.discover_artifacts(run_id)
+            self._save_history(run)
 
     def cancel_run(self, run_id):
         with self.lock:
@@ -1345,7 +1382,7 @@ class WebRunnerState:
                 return {"ok": True, "run": _web_runner_safe_run(run)}, 200
             run["_cancel_requested"] = True
             run["message"] = "正在取消"
-            self._save_history()
+            self._save_history(run)
         try:
             process.terminate()
             try:
@@ -1372,17 +1409,32 @@ class WebRunnerState:
         candidates.append(("failed", {"markdown": failed_paths[0], "html": failed_paths[1], "json": failed_paths[2]}))
         return candidates
 
-    def discover_artifacts(self, run_id):
-        with self.lock:
-            run = self.runs.get(str(run_id))
-            if not run:
-                return None
-            run_copy = dict(run)
+    @staticmethod
+    def _file_stamp(path):
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+    def _collect_artifacts(self, run_copy):
         discovered = {}
         report_type = ""
         summary = {}
+        previous = run_copy.get("_previous_artifacts", {})
+        status = run_copy.get("status")
         for candidate_type, paths in self._artifact_candidates(run_copy):
-            existing = {kind: str(Path(path).resolve()) for kind, path in paths.items() if path and Path(path).exists()}
+            if status == "canceled":
+                break
+            if status == "failed" and candidate_type != "failed":
+                continue
+            if status == "succeeded" and candidate_type == "failed":
+                continue
+            existing = {}
+            for kind, path in paths.items():
+                stamp = self._file_stamp(path)
+                if stamp is not None and stamp != previous.get(path):
+                    existing[kind] = str(path.resolve())
             if existing:
                 discovered.update(existing)
                 report_type = candidate_type
@@ -1408,15 +1460,21 @@ class WebRunnerState:
                 folder = str((input_path if input_path.is_dir() else input_path.parent).resolve())
         if folder:
             discovered["folder"] = folder
+        return {"artifacts": discovered, "report_type": report_type, "summary": summary, "artifacts_checked": True}
+
+    def discover_artifacts(self, run_id):
         with self.lock:
             run = self.runs.get(str(run_id))
-            if run:
-                run["artifacts"] = discovered
-                run["report_type"] = report_type
-                run["summary"] = summary
-                self._save_history()
+            if not run:
+                return None
+            if run.get("status") == "running" or run.get("artifacts_checked"):
                 return _web_runner_safe_run(run)
-        return None
+            run_copy = dict(run)
+        result = self._collect_artifacts(run_copy)
+        with self.lock:
+            run.update(result)
+            self._save_history(run)
+            return _web_runner_safe_run(run)
 
     def artifact_target(self, run_id, kind):
         if kind not in {"html", "markdown", "json", "folder"}:
@@ -2117,6 +2175,8 @@ class DesktopGuiApp:
             return
         self.log_offset = logs.get("offset", self.log_offset)
         lines = logs.get("lines") or []
+        if logs.get("dropped"):
+            lines = [f"较早的 {logs['dropped']} 行日志已超出保留范围。", *lines]
         if not lines:
             return
         self._set_log_editable(True)
@@ -2298,7 +2358,12 @@ class WebRunnerRequestHandler(BaseHTTPRequestHandler):
             return
         match = re.match(r"^/api/runs/([^/]+)/logs$", path)
         if match:
-            payload = state.logs_since(urllib.parse.unquote(match.group(1)), (query.get("offset") or ["0"])[0])
+            try:
+                offset = int((query.get("offset") or ["0"])[0])
+            except ValueError:
+                self._send_json({"ok": False, "error": "invalid_offset"}, 400)
+                return
+            payload = state.logs_since(urllib.parse.unquote(match.group(1)), offset)
             self._send_json(payload if payload else {"ok": False, "error": "not_found"}, 200 if payload else 404)
             return
         match = re.match(r"^/api/runs/([^/]+)/artifacts$", path)
@@ -2876,13 +2941,18 @@ def _run_image_audit_stage(input_path, output_dir, args, resume_dir, meta):
     return image_audit
 
 
-def _run_single_llm_review(audit_text, llm_cache_dir, allow_llm_cache_read, allow_llm_cache_write, resume_dir):
+def _run_single_llm_review(
+    audit_text, llm_cache_dir, allow_llm_cache_read, allow_llm_cache_write, resume_dir, *, cache_only=False,
+):
     single_cache = llm_cache_dir / "chunk_0000.json"
     cached = _json_load(single_cache) if allow_llm_cache_read else None
-    if cached:
+    report = cached.get("report") if isinstance(cached, dict) and cached.get("status", "ok") == "ok" else None
+    if isinstance(report, dict) and report and not report.get("parse_error"):
         print(f"🔁 断点续作：复用LLM审查缓存 {single_cache}")
         resume_event(resume_dir, "stage3_llm_chunk", "cache_hit", "chunk=1/1", cache=str(single_cache))
-        return cached.get("report", {"parse_error": True, "raw_output": "缓存格式异常"})
+        return report
+    if cache_only:
+        return None
 
     raw_content = ""
     report = {"parse_error": True, "raw_output": ""}
@@ -3464,9 +3534,21 @@ def _run_text_llm_review_stage(audit_text, args, resume_dir, allow_llm_cache_rea
     if total_chunks == 1:
         print(f"🔍 论文长度({len(audit_text)}字符，已排除参考文献)在单块范围内，直接审查...")
         try:
-            return TextLlmReviewStageResult(
-                report=_run_single_llm_review(audit_text, llm_cache_dir, allow_llm_cache_read, allow_llm_cache_write, resume_dir)
+            report = _run_single_llm_review(
+                audit_text, llm_cache_dir, allow_llm_cache_read, allow_llm_cache_write, resume_dir,
+                cache_only=getattr(args, "llm_cache_only", False),
             )
+            if report is None:
+                return TextLlmReviewStageResult(failure=AuditFailure(
+                    capability="text_llm",
+                    error_class="cache_only_miss",
+                    message="未找到可用的文本审查缓存，已跳过模型调用。",
+                    fix_hints=["确认输入和模型与原任务一致，或移除 --llm-cache-only 后重新审查。"],
+                    completed_stages=completed_stages,
+                    retry_command=retry_command,
+                    details={"chunk": "1/1"},
+                ))
+            return TextLlmReviewStageResult(report=report)
         except Exception as e:
             print(f"❌ LLM调用失败: {e}")
             return TextLlmReviewStageResult(failure=AuditFailure(
@@ -3525,6 +3607,8 @@ def _run_text_llm_review_stage(audit_text, args, resume_dir, allow_llm_cache_rea
 def _run_stage1_text_extraction(input_path, args, output_dir, use_mineru_default, completed_stages, retry_command, resume_dir, run_runtime, preflight_results):
     extract_cache_path = resume_dir / "stage1_extract.json"
     cached_extract = None if args.no_resume else _json_load(extract_cache_path)
+    if use_mineru_default and isinstance(cached_extract, dict) and cached_extract.get("mineru_lang") != args.mineru_lang:
+        cached_extract = None
     extracted_file_texts = []
     cache_state = stage1_extract_cache_state(cached_extract, input_path, use_mineru_default, EXTRACT_CACHE_VERSION)
     if cache_state:
@@ -3569,7 +3653,7 @@ def _run_stage1_text_extraction(input_path, args, output_dir, use_mineru_default
     meta["cross_file_consistency_audit"] = build_cross_file_consistency_audit(extracted_file_texts, root_path=input_path)
     completed_stages.append("stage1_text_extraction")
 
-    if not args.no_resume and full_text:
+    if not args.no_resume and full_text and not cache_state:
         save_stage1_extract_cache(
             extract_cache_path,
             input_path,
@@ -3873,9 +3957,10 @@ class _RunAuditOrchestrator:
         )
 
         # ─── 阶段3：智能分块 + LLM语义审查（冗余机制） ───
-        text_llm_failed_result = self._run_text_llm_preflight(meta)
-        if text_llm_failed_result:
-            return text_llm_failed_result
+        if not getattr(self.args, "llm_cache_only", False):
+            text_llm_failed_result = self._run_text_llm_preflight(meta)
+            if text_llm_failed_result:
+                return text_llm_failed_result
 
         llm_result = self._run_text_llm_review(audit_text, stat_result, meta)
         if llm_result.failure:
@@ -4000,6 +4085,8 @@ def main():
 """)
     _add_main_parser_arguments(parser)
     args = parser.parse_args()
+    if args.fresh and args.llm_cache_only:
+        parser.error("--fresh 会清空缓存，不能与 --llm-cache-only 一起使用。")
     if getattr(args, "max_chars", 4096) > 4096:
         print(f"⚠️ --max-chars={args.max_chars} 超过4096，已自动调整为4096")
         args.max_chars = 4096

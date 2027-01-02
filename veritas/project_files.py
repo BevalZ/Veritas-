@@ -36,7 +36,10 @@ def find_project_files(root_path: Path) -> Tuple[Dict, List[Path]]:
     all_files = []
 
     for root, dirs, files in os.walk(root_path):
-        dirs[:] = [d for d in dirs if ".paper_audit_resume" not in d and "__pycache__" not in d]
+        dirs[:] = [
+            d for d in dirs
+            if ".paper_audit_resume" not in d and d not in {"__pycache__", ".paper_audit_runs", ".veritas_web"}
+        ]
         dirs.sort()
         for file in sorted(files):
             fpath = Path(root) / file
