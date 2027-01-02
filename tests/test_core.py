@@ -5765,6 +5765,16 @@ def test_web_runner_limited_report_has_its_own_visual_state():
     assert "limited: '范围受限审查'" in paper_audit.web_runner_page_report_script()
 
 
+def test_web_runner_history_uses_the_report_panel_outcome():
+    script = paper_audit.web_runner_page_report_script()
+    assert "reportStateForRun(active)" in script
+    assert "reportStateForRun(run)" in script.split("function renderRun(run)")[1]
+    assert "safePanelClass(reportType) || safePanelClass(run.status)" in script
+    assert 'class="status ${state.className}">${escapeHtml(state.label)}' in script
+    assert "if (!reportType && status === 'failed') return '审查失败'" in script
+    assert 'class="muted run-path"' in script
+
+
 def test_web_runner_page_contains_workbench_controls():
     rendered = paper_audit.render_web_runner_page()
 

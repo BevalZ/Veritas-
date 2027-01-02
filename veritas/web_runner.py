@@ -285,6 +285,7 @@ button.danger:hover:not(:disabled) { background:#fff2f3; }
 button:disabled { opacity:.55; cursor:not-allowed; }
 .status { display:inline-flex; min-height:26px; align-items:center; padding:3px 9px; border-radius:999px; border:1px solid var(--line); background:rgba(255,255,255,.62); color:var(--muted); font-size:12px; }
 .status.limited { color:var(--warn); border-color:#ebcf9d; background:#fff3d9; }
+.status.running { color:var(--accent-strong); background:var(--accent-soft); }
 .status.succeeded, .status.complete { color:var(--ok); border-color:rgba(36,122,90,.3); background:#effaf5; }
 .status.failed, .status.canceled { color:var(--danger); border-color:rgba(194,65,75,.3); background:#fff2f3; }
 .hero-strip { display:flex; align-items:center; gap:6px; margin:0 0 14px; padding:0; list-style:none; }
@@ -299,12 +300,16 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 #log { height:430px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:#20263a; color:#f3f5ff; border:1px solid rgba(29,39,68,.26); border-radius:12px; padding:12px; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; box-shadow:inset 0 1px 0 rgba(255,255,255,.06); }
 #log:empty { height:auto; border-color:var(--line); background:var(--surface-2); color:var(--muted); font-family:inherit; text-align:center; }
 #log:empty::before { content:"暂无运行日志"; }
-.run { border-top:1px solid var(--line); padding:10px 0; }
+.run { border-top:1px solid var(--line); padding:12px 0; overflow-wrap:anywhere; }
 .run:first-child { border-top:0; padding-top:0; }
-.run-title { display:flex; justify-content:space-between; gap:8px; align-items:center; }
-.run path, code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+.run:last-child { padding-bottom:0; }
+.run-title { display:flex; justify-content:space-between; gap:6px; align-items:center; flex-wrap:wrap; }
+.run-path { margin:6px 0; }
+.run-path strong { color:var(--text); font-size:14px; }
+.run-summary { line-height:1.5; }
 .muted { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
-.links { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.links { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.links:empty { display:none; }
 .check { display:flex; align-items:center; gap:7px; margin-top:10px; color:var(--text); }
 .check input { accent-color:var(--accent); }
 .current-card { border:1px solid var(--line); border-radius:11px; padding:10px; margin-bottom:10px; min-height:58px; background:rgba(255,255,255,.52); }
@@ -602,6 +607,7 @@ function currentArtifactActions(run) {
   return `${links}${retry}`;
 }
 function reportLabel(reportType, status) {
+  if (!reportType && status === 'failed') return '审查失败';
   const value = reportType || status || '';
   const labels = {
     complete: '完整审查',
@@ -631,17 +637,22 @@ function safePanelClass(value) {
   const allowed = ['complete', 'limited', 'failed', 'succeeded', 'running', 'canceled'];
   return allowed.includes(value || '') ? value : '';
 }
+function reportStateForRun(run) {
+  const reportType = (run.summary || {}).report_type || run.report_type || '';
+  return {
+    label: reportLabel(reportType, run.status),
+    className: safePanelClass(reportType) || safePanelClass(run.status)
+  };
+}
 function renderReportPanel(run) {
   const active = run || {};
   const summary = active.summary || {};
-  const reportType = summary.report_type || active.report_type || '';
-  const status = active.status || '';
-  const panelClass = safePanelClass(reportType) || safePanelClass(status);
-  $('reportPanel').className = `report-panel ${panelClass}`;
-  $('reportState').className = `status ${panelClass}`;
-  $('reportState').textContent = reportLabel(reportType, status);
-  $('reportType').textContent = reportLabel(reportType, status);
-  $('reportRisk').textContent = summary.risk_level || (reportType || status ? '未标注' : '待生成');
+  const state = reportStateForRun(active);
+  $('reportPanel').className = `report-panel ${state.className}`;
+  $('reportState').className = `status ${state.className}`;
+  $('reportState').textContent = state.label;
+  $('reportType').textContent = state.label;
+  $('reportRisk').textContent = summary.risk_level || (state.className ? '未标注' : '待生成');
   $('reportFolder').textContent = reportFolderForRun(active);
   $('reportSummary').textContent = summary.summary || reportSummaryFallback(active);
   $('currentActions').innerHTML = currentArtifactActions(active);
@@ -660,10 +671,22 @@ function renderCurrentRun(run) {
 }
 function renderRun(run) {
   const summary = run.summary || {};
-  const reportType = summary.report_type || run.report_type || run.status || '';
-  const summaryLine = summary.summary ? `<div class="muted">${escapeHtml(summary.summary)}</div>` : '';
-  const risk = summary.risk_level ? `<span class="status">${escapeHtml(summary.risk_level)}</span>` : '';
-  return `<div class="run"><div class="run-title"><strong>${escapeHtml(reportLabel(reportType, run.status))}</strong><span class="status ${escapeHtml(run.status || '')}">${escapeHtml(run.status || '')}</span></div><div class="muted">${escapeHtml(run.input_path || '')}</div><div class="muted">${escapeHtml(run.started_at || '')}</div>${summaryLine}<div class="links">${risk}${artifactLinks(run)}</div></div>`;
+  const state = reportStateForRun(run);
+  const showStatus = ['running', 'failed', 'canceled'].includes(run.status) && run.status !== state.className;
+  const status = showStatus ? `<span class="status ${run.status}">${reportLabel('', run.status)}</span>` : '';
+  const input = run.input_path || '';
+  const split = input.lastIndexOf(pathBaseName(input));
+  const path = split < 0 ? escapeHtml(input) : `${escapeHtml(input.slice(0, split))}<strong>${escapeHtml(input.slice(split))}</strong>`;
+  const summaryLine = summary.summary ? `<div class="muted run-summary">${escapeHtml(summary.summary)}</div>` : '';
+  const risk = summary.risk_level ? `<span class="status">风险 ${escapeHtml(summary.risk_level)}</span>` : '';
+  return `<div class="run">
+    <div class="run-title">
+      ${status}<span class="status ${state.className}">${escapeHtml(state.label)}</span>
+      <time class="muted">${escapeHtml(run.started_at)}</time>
+    </div>
+    <div class="muted run-path">${path}</div>
+    ${summaryLine}<div class="links">${risk}${artifactLinks(run)}</div>
+  </div>`;
 }"""
 
 
@@ -705,7 +728,7 @@ function retryRun(run) {
 }
 async function refreshRuns() {
   const data = await api('/api/runs');
-  $('runs').innerHTML = (data.runs || []).map(renderRun).join('') || '<div class="muted">No runs yet</div>';
+  $('runs').innerHTML = (data.runs || []).map(renderRun).join('') || '<div class="muted">暂无运行记录</div>';
   const active = (data.runs || []).find(r => r.status === 'running');
   if (active && !activeRunId) {
     activeRunId = active.id; logOffset = 0; pollLogs();
