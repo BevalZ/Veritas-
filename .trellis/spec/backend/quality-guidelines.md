@@ -444,6 +444,9 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
   history so a successful exit cannot turn limited coverage green. Preserve
   the text label in forced colors. A failed process without a diagnostic
   artifact must not be labelled as a diagnostic report.
+- The diagnostic `risk_level` value `"failed"` represents an unavailable
+  rating. Show an unrated label in the panel and omit the history risk badge.
+  Preserve the recorded JSON and any actual rating.
 - At widths up to 900px, place the current run immediately after the task
   controls, followed by configuration and history. Wider screens retain two
   independent columns. Reduced-motion users must not receive

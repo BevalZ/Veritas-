@@ -5775,6 +5775,14 @@ def test_web_runner_history_uses_the_report_panel_outcome():
     assert 'class="muted run-path"' in script
 
 
+def test_web_runner_diagnostic_marker_is_not_a_risk_rating():
+    script = paper_audit.web_runner_page_report_script()
+    assert "level.toLowerCase() === 'failed' ? '' : level" in script
+    assert "return '暂无评分'" in script
+    assert "$('reportRisk').textContent = state.risk || unratedLabel(state.className)" in script
+    assert "风险 ${escapeHtml(state.risk)}" in script
+
+
 def test_web_runner_idle_panel_waits_for_run_data():
     body = paper_audit.web_runner_page_body_markup()
     for field in ("currentRun", "currentOutput"):

@@ -663,11 +663,19 @@ function safePanelClass(value) {
   return allowed.includes(value || '') ? value : '';
 }
 function reportStateForRun(run) {
-  const reportType = (run.summary || {}).report_type || run.report_type || '';
+  const summary = run.summary || {};
+  const reportType = summary.report_type || run.report_type || '';
+  const level = String(summary.risk_level || '').trim();
   return {
     label: reportLabel(reportType, run.status),
-    className: safePanelClass(reportType) || safePanelClass(run.status)
+    className: safePanelClass(reportType) || safePanelClass(run.status),
+    risk: level.toLowerCase() === 'failed' ? '' : level
   };
+}
+function unratedLabel(state) {
+  if (state === 'failed' || state === 'canceled') return '暂无评分';
+  if (state === 'running') return '待评估';
+  return state ? '未标注' : '待生成';
 }
 function renderReportPanel(run) {
   const active = run || {};
@@ -678,7 +686,7 @@ function renderReportPanel(run) {
   $('reportState').className = `status ${state.className}`;
   $('reportState').textContent = state.label;
   $('reportType').textContent = state.label;
-  $('reportRisk').textContent = summary.risk_level || (state.className ? '未标注' : '待生成');
+  $('reportRisk').textContent = state.risk || unratedLabel(state.className);
   $('reportFolder').textContent = reportFolderForRun(active);
   $('reportSummary').textContent = summary.summary || reportSummaryFallback(active);
   $('currentActions').innerHTML = currentArtifactActions(active);
@@ -703,7 +711,7 @@ function renderRun(run) {
   const split = input.lastIndexOf(pathBaseName(input));
   const path = split < 0 ? escapeHtml(input) : `${escapeHtml(input.slice(0, split))}<strong>${escapeHtml(input.slice(split))}</strong>`;
   const summaryLine = summary.summary ? `<div class="muted run-summary">${escapeHtml(summary.summary)}</div>` : '';
-  const risk = summary.risk_level ? `<span class="status">风险 ${escapeHtml(summary.risk_level)}</span>` : '';
+  const risk = state.risk ? `<span class="status">风险 ${escapeHtml(state.risk)}</span>` : '';
   return `<div class="run">
     <div class="run-title">
       ${status}<span class="status ${state.className}">${escapeHtml(state.label)}</span>
