@@ -814,8 +814,10 @@ async function pollLogs() {
     const data = await api(`/api/runs/${encodeURIComponent(activeRunId)}/logs?offset=${logOffset}`);
     logOffset = data.offset;
     if (data.lines && data.lines.length) {
-      $('log').textContent += data.lines.join('\\n') + '\\n';
-      $('log').scrollTop = $('log').scrollHeight;
+      const log = $('log');
+      const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
+      log.append(data.lines.join('\\n') + '\\n');
+      if (atBottom) log.scrollTop = log.scrollHeight;
     }
     const runData = await api(`/api/runs/${encodeURIComponent(activeRunId)}`);
     const run = runData.run;

@@ -314,6 +314,9 @@ result = generate_and_save_followup_draft(
   `GET /api/runs` after a reload, and the `active_run` returned with `busy`.
   Start from offset zero, disable duplicate starts, and schedule the next
   poll only after the current one settles. Stop on completion or `not_found`.
+- In `pollLogs()`, measure the distance to the bottom before appending plain
+  text. Follow new lines only within 1 CSS pixel of the bottom to allow for
+  fractional scroll positions. Replacing the log text clears the selection.
 - History is a convenience index at `.veritas_web/runs.json`; audit artifacts
   remain in the existing CLI output locations.
 - Config status may report booleans such as `api_key_configured`; it must not
@@ -390,6 +393,8 @@ result = generate_and_save_followup_draft(
 - Log polling returns cursor/offset-based lines.
 - Reload during a running audit and check at least two log offsets, then
   confirm that the final report appears and the start button is enabled.
+- Scroll up and select an earlier line. Verify that new lines preserve the
+  position and selection, then scroll to the bottom and confirm tracking resumes.
 - Artifact lookup rejects unknown or unrecorded kinds.
 
 ### 7. Wrong vs Correct

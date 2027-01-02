@@ -5811,6 +5811,14 @@ def test_web_runner_resumes_polling_for_an_existing_run():
     assert "$('cancelBtn').disabled = true" in script
 
 
+def test_web_runner_log_updates_follow_only_from_the_bottom():
+    script = paper_audit.web_runner_page_run_script()
+    before, append, after = script.partition(r"log.append(data.lines.join('\n') + '\n')")
+    assert append
+    assert "const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop <= 1" in before
+    assert "if (atBottom) log.scrollTop = log.scrollHeight" in after
+
+
 def test_web_runner_form_errors_preserve_existing_report():
     picker = paper_audit.web_runner_page_input_script()
     runs = paper_audit.web_runner_page_run_script()
