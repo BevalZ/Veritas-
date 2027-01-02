@@ -5810,6 +5810,15 @@ def test_web_runner_form_errors_preserve_existing_report():
     assert "renderReportPanel({status: 'failed'" not in runs
 
 
+def test_web_runner_config_rows_distinguish_settings_from_local_dependencies():
+    script = paper_audit.web_runner_page_run_script()
+    assert "cap.ok ? '配置正常' : '待配置'" in script
+    assert "ok ? '可用' : '缺失'" in script
+    assert "escapeHtml(missing.join('、'))" in script
+    assert "无法读取配置" in script
+    assert "addEventListener('click', refreshConfig" in script
+
+
 def test_web_runner_page_contains_workbench_controls():
     rendered = paper_audit.render_web_runner_page()
 

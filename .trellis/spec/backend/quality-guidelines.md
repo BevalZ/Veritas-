@@ -318,6 +318,9 @@ result = generate_and_save_followup_draft(
   remain in the existing CLI output locations.
 - Config status may report booleans such as `api_key_configured`; it must not
   include raw API keys or secret values.
+- `refreshConfig()` uses `capabilities[*].ok` for configuration validity only.
+  Show missing field names, keep optional package availability separate,
+  and never imply a provider connection was tested.
 - Artifact serving must be allowlisted by recorded run metadata. Valid kinds
   are `html`, `markdown`, `json`, and `folder`.
 

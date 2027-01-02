@@ -293,10 +293,11 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .step span { display:grid; place-items:center; flex:0 0 18px; height:18px; border-radius:4px; color:var(--accent-strong); background:var(--accent-soft); font-size:12px; }
 .step + .step { flex:1; }
 .step + .step::before { content:""; flex:1; border-top:1px solid var(--line-strong); }
-.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-.cell { border:1px solid var(--line); border-radius:11px; padding:9px; min-height:54px; overflow-wrap:anywhere; background:rgba(255,255,255,.48); }
-.cell span { display:block; color:var(--muted); font-size:12px; }
-.cell strong { display:block; margin-top:3px; font-size:13px; }
+.config-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 8px; align-items:center; padding:6px 0; font-size:13px; overflow-wrap:anywhere; }
+.config-row + .config-row { border-top:1px solid var(--line); }
+.config-row .muted { grid-column:1 / -1; }
+.config-row strong { font-size:12px; font-weight:600; color:var(--ok); }
+.config-row strong.missing { color:var(--warn); }
 #log { height:430px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:#20263a; color:#f3f5ff; border:1px solid rgba(29,39,68,.26); border-radius:12px; padding:12px; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; box-shadow:inset 0 1px 0 rgba(255,255,255,.06); }
 #log:empty { height:auto; border-color:var(--line); background:var(--surface-2); color:var(--muted); font-family:inherit; text-align:center; }
 #log:empty::before { content:"暂无运行日志"; }
@@ -374,7 +375,7 @@ def web_runner_page_body_markup():
     </section>
     <section style="margin-top:16px">
       <h2>配置状态</h2>
-      <div id="config" class="grid"></div>
+      <div id="config"><span class="muted">正在读取配置…</span></div>
     </section>
   </div>
   <div>
@@ -773,11 +774,25 @@ async function refreshRuns() {
   const active = (data.runs || []).find(r => r.status === 'running');
   if (active && !$('startBtn').disabled) watchRun(active);
 }
+function configRow(name, ok, label, missing = []) {
+  const detail = missing.length ? `<span class="muted">缺少 ${escapeHtml(missing.join('、'))}</span>` : '';
+  return `<div class="config-row"><span>${escapeHtml(name)}</span><strong class="${ok ? '' : 'missing'}">${label}</strong>${detail}</div>`;
+}
 async function refreshConfig() {
-  const data = await api('/api/config');
-  const caps = data.capabilities || {};
-  $('config').innerHTML = Object.keys(caps).map(k => `<div class="cell"><span>${k}</span><strong>${caps[k].ok ? 'ready' : 'needs config'}</strong><div class="muted">${(caps[k].missing || []).join(', ')}</div></div>`).join('') +
-    `<div class="cell"><span>python-docx</span><strong>${data.optional_dependencies.python_docx ? 'available' : 'missing'}</strong></div><div class="cell"><span>openpyxl</span><strong>${data.optional_dependencies.openpyxl ? 'available' : 'missing'}</strong></div>`;
+  const names = {text_llm:'文本审查', mineru:'MinerU', image_semantic:'图像语义', reference_lookup:'参考核验', image_detector:'图像检测'};
+  try {
+    const data = await api('/api/config');
+    const rows = Object.entries(data.capabilities).map(([key, cap]) =>
+      configRow(names[key] || key, cap.ok, cap.ok ? '配置正常' : '待配置', cap.missing));
+    const deps = data.optional_dependencies;
+    for (const [name, ok] of [['python-docx', deps.python_docx], ['openpyxl', deps.openpyxl]]) {
+      rows.push(configRow(name, ok, ok ? '可用' : '缺失'));
+    }
+    $('config').innerHTML = rows.join('');
+  } catch {
+    $('config').innerHTML = '<div class="row"><span class="muted">无法读取配置</span><button type="button">重试</button></div>';
+    $('config').querySelector('button').addEventListener('click', refreshConfig, {once:true});
+  }
 }
 async function pollLogs() {
   if (!activeRunId) return;
