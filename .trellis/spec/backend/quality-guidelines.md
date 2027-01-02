@@ -436,6 +436,9 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 - Before a run, keep the instructions visible and hide the empty current paths
   and report. Reveal each path when its value is present. Keep the feedback
   live region stable across polls that return the same message.
+- While a run has no report type or artifact actions, keep logs adjacent
+  to progress feedback. A recorded failure or cancellation still exposes
+  retry even if it produced no files. Show a repeated summary/message once.
 - Inputs (including the fresh-run checkbox), buttons and artifact links use
   a 2px solid `:focus-visible` outline with a 2px offset. Forced colors can
   suppress box shadows, so the outline must work on its own.

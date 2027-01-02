@@ -314,23 +314,21 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .links:empty { display:none; }
 .check { display:flex; align-items:center; gap:7px; margin-top:10px; color:var(--text); }
 .check input { accent-color:var(--accent); }
-.current-card { border:1px solid var(--line); border-radius:11px; padding:10px; margin-bottom:10px; min-height:58px; background:rgba(255,255,255,.52); }
-.current-card span { display:block; color:var(--muted); font-size:12px; }
-.current-card strong { display:block; margin-top:3px; overflow-wrap:anywhere; }
+.current-card:not([hidden]), .report-cell { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:baseline; line-height:1.5; }
+.current-card { margin-bottom:8px; }
+.current-card span, .report-cell span { color:var(--muted); font-size:12px; }
+.current-card strong, .report-cell strong { font-size:13px; font-weight:500; overflow-wrap:anywhere; }
 .current-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
 .current-actions:empty { display:none; }
-.report-panel { border:1px solid var(--line); border-radius:13px; padding:11px; margin:0 0 10px; background:rgba(237,246,244,.76); }
+.report-panel { border:1px solid var(--line); border-radius:9px; padding:11px; margin:0 0 10px; background:var(--surface-2); }
 .report-panel.failed, .report-panel.canceled { background:#fff7f6; }
 .report-panel.succeeded, .report-panel.complete { background:#f3faf6; }
 .report-panel.limited { border-color:#ebcf9d; background:#fffbf2; }
-.report-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.report-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap; overflow-wrap:anywhere; }
 .report-head h3 { margin:0; font-size:14px; }
-.report-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
-.report-cell { border:1px solid rgba(58,73,111,.12); border-radius:10px; padding:8px; background:rgba(255,255,255,.68); overflow-wrap:anywhere; }
-.report-cell span { display:block; color:var(--muted); font-size:12px; }
-.report-cell strong { display:block; margin-top:3px; font-size:13px; }
-.report-summary { margin:8px 0 0; color:#2f2f2c; line-height:1.55; overflow-wrap:anywhere; }
-.feedback { min-height:34px; border:1px solid var(--line); border-radius:10px; padding:8px; margin-bottom:10px; background:rgba(255,255,255,.56); color:#344054; overflow-wrap:anywhere; }
+.report-cell + .report-cell { margin-top:4px; }
+.report-summary { margin:8px 0 0; line-height:1.55; overflow-wrap:anywhere; }
+.feedback { min-height:34px; border:1px solid var(--line); border-radius:9px; padding:8px; margin-bottom:10px; background:var(--surface-2); overflow-wrap:anywhere; }
 .feedback.failed { border-color:rgba(194,65,75,.3); color:var(--danger); background:#fff2f3; }
 .feedback.succeeded { border-color:rgba(36,122,90,.3); color:var(--ok); background:#effaf5; }
 #formError { margin:10px 0 0; }
@@ -341,7 +339,6 @@ button:disabled { opacity:.55; cursor:not-allowed; }
   .column > section + section { order:1; }
   header { padding:10px 14px; }
   #log { height:320px; }
-  .report-grid { grid-template-columns:1fr; }
 }
 @media (max-width:560px) { .path-row { grid-template-columns:1fr 1fr; } .path-row input[type="text"] { grid-column:1 / -1; } .path-row.output { grid-template-columns:1fr; } .path-row.output input[type="text"] { grid-column:auto; } .actions > button { flex:1 1 0; } }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior:auto !important; transition-duration:.01ms !important; animation-duration:.01ms !important; } }"""
@@ -393,12 +390,9 @@ def web_runner_page_body_markup():
       <div id="currentOutput" class="current-card" hidden><span>输出</span><strong></strong></div>
       <div id="runFeedback" class="feedback" role="status">选择文件或目录，点击“开始审查”后在这里查看进度和报告。</div>
       <div id="reportPanel" class="report-panel" hidden>
-        <div class="report-head"><h3>报告输出</h3><span id="reportState" class="status">待生成</span></div>
-        <div class="report-grid">
-          <div class="report-cell"><span>报告类型</span><strong id="reportType">待生成</strong></div>
-          <div class="report-cell"><span>风险级别</span><strong id="reportRisk">待生成</strong></div>
-          <div class="report-cell"><span>输出目录</span><strong id="reportFolder">待生成</strong></div>
-        </div>
+        <div class="report-head"><h3>报告输出</h3><span id="reportState" class="status"><span id="reportType">待生成</span></span></div>
+        <div class="report-cell"><span>风险级别</span><strong id="reportRisk">待生成</strong></div>
+        <div class="report-cell"><span>输出目录</span><strong id="reportFolder">待生成</strong></div>
         <p id="reportSummary" class="report-summary">报告生成后会显示摘要和打开入口。</p>
         <div id="currentActions" class="current-actions"></div>
       </div>
@@ -681,15 +675,18 @@ function renderReportPanel(run) {
   const active = run || {};
   const summary = active.summary || {};
   const state = reportStateForRun(active);
-  $('reportPanel').hidden = !active.status && !active.report_type && !summary.report_type;
+  const actions = currentArtifactActions(active);
+  $('reportPanel').hidden = !actions && !summary.report_type && !active.report_type &&
+    (!active.status || active.status === 'running');
   $('reportPanel').className = `report-panel ${state.className}`;
   $('reportState').className = `status ${state.className}`;
-  $('reportState').textContent = state.label;
   $('reportType').textContent = state.label;
   $('reportRisk').textContent = state.risk || unratedLabel(state.className);
   $('reportFolder').textContent = reportFolderForRun(active);
-  $('reportSummary').textContent = summary.summary || reportSummaryFallback(active);
-  $('currentActions').innerHTML = currentArtifactActions(active);
+  const text = summary.summary || reportSummaryFallback(active);
+  $('reportSummary').textContent = text;
+  $('reportSummary').hidden = text === active.message;
+  $('currentActions').innerHTML = actions;
   const retry = $('retryRunBtn');
   if (retry) retry.addEventListener('click', () => retryRun(active));
 }

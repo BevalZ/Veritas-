@@ -5792,6 +5792,11 @@ def test_web_runner_idle_panel_waits_for_run_data():
     assert 'id="startBtn" class="primary">开始审查</button>' in body
     assert 'id="cancelBtn" class="danger" disabled>取消运行</button>' in body
     assert ".current-actions:empty { display:none; }" in paper_audit.web_runner_page_styles()
+    assert 'id="reportState" class="status"><span id="reportType">' in body
+    script = paper_audit.web_runner_page_report_script()
+    assert "!actions && !summary.report_type && !active.report_type" in script
+    assert "(!active.status || active.status === 'running')" in script
+    assert "$('reportSummary').hidden = text === active.message" in script
 
 
 def test_web_runner_resumes_polling_for_an_existing_run():
