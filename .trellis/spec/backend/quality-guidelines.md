@@ -130,6 +130,7 @@ semantic_result = semantic_cache.get(cache_key)
 
 - Trigger: HTML reports generate PubPeer comments or journal letters through
   the local report action service.
+- Also applies to browsing archived drafts from the HTML and Tk clients.
 - This applies to article identity confirmation, selected evidence, custom
   user concerns, prompt construction, and persisted `followups/` artifacts.
 
@@ -140,6 +141,7 @@ semantic_result = semantic_cache.get(cache_key)
 - `generate_and_save_followup_draft(kind, context, language="zh", identity=None, selected_issues=None, custom_concerns=None, tone="conservative", disclaimer_confirmed=False, timeout=None, edited_draft=None) -> dict`
 - `generate_and_save_followup_draft_from_namespace(namespace, kind, context, language="zh", identity=None, selected_issues=None, custom_concerns=None, tone="conservative", disclaimer_confirmed=False, timeout=None, edited_draft=None) -> dict`
 - `load_existing_followups(context, language="zh") -> dict`
+- `load_followup_history(context, language="zh", *, revision=None) -> dict`
 - Report action service routes:
   - `POST /generate`
   - `POST /followups`
@@ -188,6 +190,21 @@ semantic_result = semantic_cache.get(cache_key)
   concerns, language, tone, artifact type, and limited reasons when present.
 - Existing drafts must be loadable through `POST /followups` when reopening an
   old HTML report while the local service is running.
+- Keep the default `POST /followups` response unchanged. With `history: true`,
+  require the report's `context.followups_dir` and inspect its `history/` under
+  the same read lock and pending-save recovery as the live draft. An absent
+  directory returns an empty list without creating files.
+- List `versions` newest first for the requested language. Each entry has
+  `id` (the backup basename), `kind`, `saved_at` (local ISO time with
+  microseconds) and `source` (`disk`, `web`, `both` or `archive` for unknown).
+  Use the timestamp from the backup name. Only use log paths to label
+  recognized files. Load no draft bodies, article identity or live draft in
+  this response.
+- With `history: true` and a string `revision`, validate the exact basename,
+  kind, language, timestamp and regular file again before returning `text`
+  and `path`. The HTML preview uses a separate read-only field and discards
+  late responses after selection or language changes. Preview never invokes
+  a model, appends to the generation log or replaces the editable draft.
 - Namespace-aware follow-up helpers live in `veritas/followups.py`; legacy
   wrappers must pass `globals()` so existing monkeypatches of
   `paper_audit.generate_followup_draft` and `paper_audit.LLM_MODEL` keep
@@ -204,6 +221,10 @@ semantic_result = semantic_cache.get(cache_key)
   metadata changes. Keep recovery copies if rollback fails.
 - Damaged identity or log before generation -> abort without a model call.
   Unverifiable recovery data -> stop and report the recovery directory.
+- Missing or damaged log during history lookup -> list intact backups with
+  unknown source. Ignore links, directories and unrecognized names.
+  A missing, mismatched or invalid revision, failed report or unreadable UTF-8
+  body raises `ValueError` (HTTP 400). Show the error without loading live text.
 - Local action service unavailable from HTML -> show service URL and
   `python paper_audit.py --serve-report-actions --report-actions-port <port>`.
 - Limited report -> generation allowed, but prompt must request a scope
@@ -218,6 +239,9 @@ semantic_result = semantic_cache.get(cache_key)
   loads existing drafts from `followups/`.
 - Reloading from an open report must retrieve the latest draft from disk,
   including a version just saved by the desktop app.
+- Good: If the browser edit and disk draft share a backup, show it once with
+  source `both`. Bad: a service without history support returns live drafts
+  and the browser displays one as the selected historical version.
 - Bad: A failed diagnostic report generates a journal letter or a draft is shown
   only in browser state without a Markdown artifact.
 
@@ -237,8 +261,22 @@ semantic_result = semantic_cache.get(cache_key)
   must appear in the archived sequence or as the current file.
 - Force process exit after each replacement and partway through rollback.
   Check the reopened title, draft bytes and log length, then retry a save.
+- Verify list and preview through both clients, including first read after a
+  crash. Compare saved bytes before and after preview. Exercise malformed logs,
+  mixed languages, missing files and links. A corrupt body must only affect
+  that selection.
 
 ### 7. Wrong vs Correct
+
+For historical drafts, passing a path from a request or log to
+`Path(...).read_text()` bypasses the run and language checks. Use the shared
+loader for both steps.
+
+```python
+versions = load_followup_history(context, "en")["versions"]
+if versions:
+    preview = load_followup_history(context, "en", revision=versions[0]["id"])
+```
 
 #### Wrong
 
@@ -754,6 +792,9 @@ license-files = ["LICENSE"]
 - `DesktopGuiApp.load_followup(kind, language)` must rebuild the context
   from the recorded report JSON and use `load_existing_followups` for the
   read-only preview. Loading a draft never generates text or appends a log entry.
+- `open_followup_history(language)` lists metadata from `load_followup_history`.
+  `preview_followup_version(language, version)` rebuilds the context from the
+  current run and revalidates the selected ID before updating the log pane.
 - Desktop GUI follow-up actions must be enabled only for successful complete or
   limited reports with a recorded JSON artifact. Failed diagnostic reports must
   remain blocked by `failed_report_followup_blocked`.

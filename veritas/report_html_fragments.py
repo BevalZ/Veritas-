@@ -1007,6 +1007,24 @@ def _html_report_base_css(risk_color):
     font-size: 13px;
     margin: 8px 0;
   }}
+  .followup-history {{
+    margin: 12px 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #f8fafc;
+  }}
+  .followup-history summary {{
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 700;
+  }}
+  .followup-history select {{
+    flex: 1 1 22rem;
+    min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
+  }}
   .action-button:hover, .secondary-button:hover {{
     filter: brightness(0.96);
   }}

@@ -9,6 +9,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+from .followups import load_followup_history
 from .namespace_utils import namespace_value as _namespace_value
 from .report_action_panel import report_action_service_url
 from .text_utils import _brief_text
@@ -106,13 +107,23 @@ def open_html_artifact(html_path: Path):
 
 def report_action_api_response_from_namespace(namespace, route, payload):
     """Return the shared response payload for local report action endpoints."""
+    context = payload.get("context") or {}
+    if route == "/followups":
+        history = payload.get("history", False)
+        if history is True:
+            if "revision" in payload and not isinstance(payload["revision"], str):
+                raise ValueError("无效的历史版本")
+            load_history = _namespace_value(namespace, "load_followup_history", load_followup_history)
+            return load_history(context, language=payload.get("language"), revision=payload.get("revision"))
+        if history is not False or "revision" in payload:
+            raise ValueError("无效的历史版本请求")
+
     normalize_language = _namespace_value(namespace, "normalize_followup_language")
     load_followups = _namespace_value(namespace, "load_existing_followups")
     generate_and_save = _namespace_value(namespace, "generate_and_save_followup_draft")
     if not callable(normalize_language) or not callable(load_followups) or not callable(generate_and_save):
         raise RuntimeError("report action API namespace is incomplete")
 
-    context = payload.get("context") or {}
     language = normalize_language(payload.get("language"))
     if route == "/followups":
         return load_followups(context, language=language)

@@ -4,13 +4,21 @@ import datetime
 import json
 import os
 import re
+import stat
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from .file_utils import _json_load
 from .followup_storage import IDENTITY_FILE, LOG_FILE, locked_followups, publish_followups, saved_bytes
 from .namespace_utils import namespace_value as _namespace_value
 from .text_utils import _brief_text
+
+_BACKUP_STAMP = "%Y%m%d-%H%M%S-%f"
+_BACKUP_NAME = re.compile(
+    r"(pubpeer_comment|journal_letter)\.(zh|en)\.([0-9]{8}-[0-9]{6}-[0-9]{6})\.[a-z0-9_]{8}\.md"
+)
+HISTORY_SOURCE_LABELS = {"disk": "磁盘原稿", "web": "网页修改稿", "both": "磁盘和网页", "archive": "来源未知"}
 
 
 def normalize_followup_language(language):
@@ -212,7 +220,7 @@ def build_followup_prompt(kind, context, language="zh", tone=None):
     ]
 
 
-def _followup_output_dir(context):
+def _followup_output_dir(context, *, create=True):
     context = context if isinstance(context, dict) else {}
     raw = context.get("followups_dir")
     if not raw:
@@ -222,7 +230,8 @@ def _followup_output_dir(context):
     path = Path(str(raw)).expanduser()
     if not path.is_absolute():
         path = Path.cwd() / path
-    path.mkdir(parents=True, exist_ok=True)
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
     return path
 
 
@@ -255,6 +264,92 @@ def load_existing_followups(context, language="zh"):
     }
 
 
+def _is_history_entry(path, *, directory=False):
+    """Exclude links, Windows reparse points and non-regular files."""
+    try:
+        info = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return False
+    if directory:
+        return stat.S_ISDIR(info.st_mode)
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+
+
+@contextmanager
+def _locked_history(directory):
+    if not _is_history_entry(directory, directory=True):
+        yield None
+        return
+    with locked_followups(directory, reading=True):
+        history = directory / "history"
+        yield history if _is_history_entry(history, directory=True) else None
+
+
+def _history_sources(log_path, language):
+    """The log can label a backup, but never determines which files we open."""
+    try:
+        records = json.loads(log_path.read_bytes()) if _is_history_entry(log_path) else []
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(records, list):
+        return {}
+    sources = {}
+    for record in records:
+        if not isinstance(record, dict) or record.get("language") != language:
+            continue
+        disk, web = record.get("previous_draft_path"), record.get("edited_draft_path")
+        if isinstance(disk, str):
+            sources[disk] = "disk"
+        if isinstance(web, str):
+            sources[web] = "both" if web == disk else "web"
+    return sources
+
+
+def _history_version(name, language):
+    match = _BACKUP_NAME.fullmatch(name) if isinstance(name, str) else None
+    if not match or match[2] != language:
+        return None
+    try:
+        saved = datetime.datetime.strptime(match[3], _BACKUP_STAMP)
+    except ValueError:
+        return None
+    return {"id": name, "kind": match[1], "saved_at": saved.isoformat(timespec="microseconds")}
+
+
+def load_followup_history(context, language="zh", *, revision=None):
+    """List local backups without reading their bodies, or preview one by filename."""
+    context = context if isinstance(context, dict) else {}
+    if (context.get("artifact_type") or context.get("report_type")) == "failed":
+        raise ValueError("failed_report_followup_blocked")
+    if not context.get("followups_dir"):
+        raise ValueError("缺少本次审查的草稿目录")
+    language = normalize_followup_language(language)
+    directory = _followup_output_dir(context, create=False)
+    result = {"ok": True, "language": language}
+    versions = []
+    with _locked_history(directory) as history:
+        if revision is not None:
+            version = _history_version(revision, language)
+            if not history or not version or not _is_history_entry(history / revision):
+                raise ValueError("未找到这个历史版本，请刷新列表后重试。")
+            path = history / revision
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError("这份备份无法按 UTF-8 读取，请检查原文件。") from exc
+            return {**result, **version, "text": text, "path": str(path)}
+        if history:
+            sources = _history_sources(directory / LOG_FILE, language)
+            for path in history.iterdir():
+                version = _history_version(path.name, language)
+                if version and _is_history_entry(path):
+                    versions.append({**version, "source": sources.get(str(path), "archive")})
+    versions.sort(key=lambda v: (v["saved_at"], v["id"]), reverse=True)
+    return {**result, "versions": versions}
+
+
 def _metadata_for_save(directory):
     identity_path = directory / IDENTITY_FILE
     log_path = directory / LOG_FILE
@@ -281,7 +376,7 @@ def _backup_draft(path, original):
     previous = None
     try:
         history.mkdir(exist_ok=True)
-        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        stamp = datetime.datetime.now().strftime(_BACKUP_STAMP)
         with tempfile.NamedTemporaryFile(
             dir=history, prefix=f"{path.stem}.{stamp}.", suffix=".md", delete=False,
         ) as backup:
@@ -451,6 +546,7 @@ def generate_and_save_followup_draft(
 
 
 __all__ = [
+    "HISTORY_SOURCE_LABELS",
     "normalize_followup_language",
     "normalize_followup_tone",
     "_followup_language_instruction",
@@ -464,6 +560,7 @@ __all__ = [
     "_followup_output_dir",
     "_followup_draft_filename",
     "load_existing_followups",
+    "load_followup_history",
     "save_followup_artifacts",
     "save_followup_artifacts_from_namespace",
     "generate_followup_draft",

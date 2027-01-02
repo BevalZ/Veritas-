@@ -1,5 +1,6 @@
 """HTML report action panel rendering helpers."""
 
+from .followups import HISTORY_SOURCE_LABELS
 from .html_utils import _html_escape, _json_for_script_tag
 from .report_action_context import _report_action_context
 
@@ -21,6 +22,10 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
     const toneEl = document.getElementById('draft-tone');
     const evidenceEl = document.getElementById('followup-evidence-list');
     const existingEl = document.getElementById('existing-followups');
+    const historyBox = document.getElementById('followup-history');
+    const historyList = document.getElementById('history-version');
+    const historyStatus = document.getElementById('history-status');
+    const historyPreview = document.getElementById('history-preview');
     const confirmationEl = document.getElementById('manual-review-confirmation');
     const actionLabels = {{
       pubpeer_comment: 'PubPeer comment',
@@ -33,6 +38,7 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
     const startupCommand = {startup_command_json};
     let reportContext = {{}};
     let loadSequence = 0;
+    let historySequence = 0;
     let displayedDraft = {{text: ''}};
     function showDraft(kind, language, text) {{
       outputEl.value = text || '';
@@ -57,16 +63,11 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
       statusEl.textContent = text;
       statusEl.className = 'web-action-status' + (isError ? ' error' : '');
     }}
-    function setStatusHtml(html, isError) {{
-      statusEl.innerHTML = html;
-      statusEl.className = 'web-action-status' + (isError ? ' error' : '');
-    }}
-    function serviceFailure(prefix, err) {{
-      setStatusHtml(
-        esc(prefix) + '：本机动作服务未响应。服务地址: <code>' + esc(serviceUrl) + '</code>。请运行: <code>' +
-        esc(startupCommand) + '</code>，然后刷新本页面或重新点击生成。详情: ' + esc(err && err.message ? err.message : err),
-        true
-      );
+    function serviceFailure(prefix, err, target = statusEl) {{
+      target.className = 'web-action-status error';
+      target.innerHTML = esc(prefix) + '。本机动作服务 <code>' + esc(serviceUrl) +
+        '</code> 未响应。请运行 <code>' + esc(startupCommand) + '</code> 后' +
+        (target === historyStatus ? '点击“刷新列表”' : '重试') + '。' + esc(err && err.message ? err.message : err);
     }}
     function readContext() {{
       try {{
@@ -134,6 +135,56 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
         }});
       }});
     }}
+    async function requestFollowups(context, options = {{}}) {{
+      const resp = await fetch(followupsUrl, {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{ context, language: languageEl.value, ...options }})
+      }});
+      const data = await resp.json();
+      return resp.ok && data.ok ? data : {{error: data.error || ('HTTP ' + resp.status)}};
+    }}
+    async function loadHistory(revision = '') {{
+      const sequence = ++historySequence;
+      historyPreview.hidden = true;
+      historyPreview.value = '';
+      historyStatus.textContent = '';
+      historyStatus.className = 'web-action-status';
+      if (!revision) {{
+        historyList.replaceChildren(new Option('选择要预览的版本', ''));
+        historyList.disabled = true;
+      }}
+      if (!historyBox.open || historyBox.hidden) {{ return; }}
+      historyStatus.textContent = revision ? '正在读取备份…' : '正在读取历史版本…';
+      let data;
+      try {{
+        const options = revision ? {{history: true, revision}} : {{history: true}};
+        data = await requestFollowups(readContext(), options);
+      }} catch (err) {{
+        if (sequence === historySequence) {{ serviceFailure('读取历史版本失败', err, historyStatus); }}
+        return;
+      }}
+      if (sequence !== historySequence) {{ return; }}
+      if (revision && data.id === revision && typeof data.text === 'string') {{
+        historyPreview.value = data.text;
+        historyPreview.hidden = false;
+        historyStatus.textContent = '只读预览 · ' + data.path;
+      }} else if (!revision && Array.isArray(data.versions)) {{
+        const sources = {_json_for_script_tag(HISTORY_SOURCE_LABELS)};
+        data.versions.forEach(function(version) {{
+          const kind = version.kind === 'pubpeer_comment' ? 'PubPeer' : '期刊信';
+          const label = [kind, sources[version.source] || sources.archive, version.saved_at.replace('T', ' ')].join(' · ');
+          historyList.add(new Option(label, version.id));
+        }});
+        historyList.disabled = !data.versions.length;
+        historyStatus.textContent = data.versions.length
+          ? '共 ' + data.versions.length + ' 份备份，预览不会更改下方草稿。'
+          : '本次审查在当前语言下暂无备份。';
+      }} else {{
+        historyStatus.classList.add('error');
+        historyStatus.textContent = '读取历史版本失败，' + (data.error || '请更新并重启本机动作服务后重试。');
+      }}
+    }}
     async function loadExisting(kind) {{
       const sequence = ++loadSequence;
       const context = readContext();
@@ -143,15 +194,10 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
         return;
       }}
       try {{
-        const resp = await fetch(followupsUrl, {{
-          method: 'POST',
-          headers: {{ 'Content-Type': 'application/json' }},
-          body: JSON.stringify({{ context: context, language: (languageEl && languageEl.value) || 'zh' }})
-        }});
-        const data = await resp.json();
+        const data = await requestFollowups(context);
         if (sequence !== loadSequence) {{ return; }}
-        if (!resp.ok || !data.ok) {{
-          setStatus('读取草稿失败，' + (data.error || ('HTTP ' + resp.status)), true);
+        if (data.error) {{
+          setStatus('读取草稿失败，' + data.error, true);
           return;
         }}
         if (!kind && data.identity && (data.identity.title || data.identity.journal || data.identity.authors)) {{
@@ -222,6 +268,7 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
         const savedEdit = editedPath && editedPath !== previous ? '\\n网页修改稿已备份到 ' + editedPath : '';
         setStatus('已生成 ' + actionLabels[kind] + '。请人工核对后再使用。' + path + backup + savedEdit, false);
         loadExisting();
+        if (historyBox.open) {{ loadHistory(); }}
       }} catch (err) {{
         serviceFailure('生成失败', err);
       }} finally {{
@@ -243,7 +290,14 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
     const initialContext = readContext();
     populateIdentity(initialContext.paper_identity || {{}});
     renderEvidence(initialContext);
-    if (languageEl) {{ languageEl.addEventListener('change', () => loadExisting()); }}
+    historyBox.hidden = initialContext.artifact_type === 'failed';
+    historyBox.addEventListener('toggle', () => loadHistory());
+    historyList.addEventListener('change', () => loadHistory(historyList.value));
+    document.getElementById('refresh-history').addEventListener('click', () => loadHistory());
+    languageEl.addEventListener('change', () => {{
+      loadExisting();
+      loadHistory();
+    }});
     loadExisting();
   }})();
   </script>"""
@@ -304,6 +358,15 @@ def format_web_action_panel_html(report, pdf_path, meta, stat_result):
       我已确认文章身份、证据选择和语气设置；生成内容仅作为基于阅读和理解文章后的学术问题表达草稿，发送前仍需人工复核。
     </label>
     <div id="existing-followups" class="existing-followups"></div>
+    <details id="followup-history" class="followup-history">
+      <summary>历史版本 · 只读预览</summary>
+      <div class="web-action-toolbar">
+        <select id="history-version" class="draft-language-select" aria-label="历史版本" disabled></select>
+        <button type="button" class="secondary-button" id="refresh-history">刷新列表</button>
+      </div>
+      <div id="history-status" class="web-action-status" role="status"></div>
+      <textarea id="history-preview" class="generated-draft" aria-label="历史版本只读预览" readonly hidden></textarea>
+    </details>
     <div id="web-action-status" class="web-action-status">动作服务: <code>{_html_escape(service_url)}</code></div>
     <textarea id="generated-draft" class="generated-draft" spellcheck="false" placeholder="可在这里编辑。重新生成同类型、同语言的草稿时，网页修改稿会备份到本机。"></textarea>
   </div>

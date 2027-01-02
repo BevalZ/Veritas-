@@ -1785,6 +1785,7 @@ def test_package_boundaries_export_existing_compatibility_surface():
     assert veritas.followups.build_followup_generation_context is paper_audit.build_followup_generation_context
     assert veritas.followups.build_followup_prompt is paper_audit.build_followup_prompt
     assert veritas.followups.load_existing_followups is paper_audit.load_existing_followups
+    assert veritas.followups.load_followup_history is paper_audit.load_followup_history
     assert callable(veritas.followups.save_followup_artifacts_from_namespace)
     assert callable(veritas.followups.generate_followup_draft_from_namespace)
     assert callable(veritas.followups.generate_and_save_followup_draft_from_namespace)
@@ -5621,6 +5622,20 @@ def test_web_action_panel_uses_report_action_port():
     assert "127.0.0.1:8765" not in rendered
 
 
+def test_web_action_panel_history_is_separate_from_editable_draft():
+    from lxml import html
+
+    rendered = paper_audit.format_web_action_panel_html({}, "example.pdf", {}, {})
+    panel = html.fromstring(rendered)
+    history = panel.get_element_by_id("followup-history")
+    assert history.tag == "details" and "open" not in history.attrib
+    assert history.get_element_by_id("history-version").tag == "select"
+    assert history.get_element_by_id("refresh-history").tag == "button"
+    assert "readonly" in history.get_element_by_id("history-preview").attrib
+    assert "readonly" not in panel.get_element_by_id("generated-draft").attrib
+    assert not history.xpath('.//*[@id="generated-draft"]')
+
+
 def test_web_action_panel_script_contains_followup_actions_and_service_guidance():
     script = veritas.report_action_panel._web_action_panel_script(
         '"http://127.0.0.1:9123/generate"',
@@ -8430,6 +8445,9 @@ def test_followup_web_edits_are_archived_locally_without_entering_prompt(monkeyp
     assert shared["edited_draft_path"] == shared["previous_draft_path"]
     assert Path(shared["edited_draft_path"]).read_bytes() == b"Shared edit"
     assert len(list((tmp_path / "history").glob("*.md"))) == 4
+    versions = paper_audit.load_followup_history(context)["versions"]
+    assert len(versions) == 4
+    assert [v["id"] for v in versions if v["source"] == "both"] == [Path(shared["edited_draft_path"]).name]
 
 
 def test_followup_web_edit_backup_failure_blocks_even_identical_regeneration(monkeypatch, tmp_path):
@@ -8597,3 +8615,180 @@ def test_followup_recovery_after_interrupted_rollback_or_identical_retry(tmp_pat
     assert loaded["drafts"]["pubpeer_comment"]["text"] == "Saved after crash"
     assert log.read_bytes() == old_log
     assert not list(tmp_path.glob(".followup-*"))
+
+
+def test_followup_history_web_and_desktop_preview_are_read_only(tmp_path, monkeypatch):
+    folder = tmp_path / "followups"
+    report = tmp_path / "report.audit.json"
+    report.write_text(json.dumps({"report_type": "complete", "meta": {"followups_dir": str(folder)}}))
+    run = {"status": "succeeded", "artifacts": {"json": str(report)}}
+    context = paper_audit.desktop_gui_followup_context(run)
+    kind = "journal_letter"
+    first = paper_audit.save_followup_artifacts(kind, context, "en", "First")
+    draft = Path(first["draft_path"])
+    draft.write_bytes(b"Manual edit\r\n")
+    saved = veritas.followups.save_followup_artifacts(kind, context, "en", "Latest", edited_draft="Edited in Web")
+    paper_audit.save_followup_artifacts(kind, context, "zh", "旧稿")
+    paper_audit.save_followup_artifacts(kind, context, "zh", "新稿")
+    before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    monkeypatch.setattr(paper_audit, "generate_followup_draft", lambda *a, **kw: pytest.fail("read invoked model"))
+    payload = {"context": context, "language": "en", "history": True}
+    history = paper_audit._report_action_api_response("/followups", payload)
+    versions = history["versions"]
+    assert len(versions) == 2
+    assert all(v["kind"] == kind and "text" not in v for v in versions)
+    assert [v["saved_at"] for v in versions] == sorted([v["saved_at"] for v in versions], reverse=True)
+    app = paper_audit.DesktopGuiApp.__new__(paper_audit.DesktopGuiApp)
+    app.last_run = run
+    previews = []
+    app._replace_log_text = lambda title, text: previews.append((title, text))
+    expected = {"disk": ("previous_draft_path", "Manual edit\n"), "web": ("edited_draft_path", "Edited in Web")}
+    assert {v["source"] for v in versions} == set(expected)
+    for version in versions:
+        field, text = expected[version["source"]]
+        archive = paper_audit._report_action_api_response("/followups", {**payload, "revision": version["id"]})
+        assert archive["text"] == text
+        assert Path(archive["path"]) == Path(saved[field])
+        app.preview_followup_version("en", version)
+        assert "历史" in previews[-1][0] and previews[-1][1] == text
+    assert {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()} == before
+    assert draft.read_bytes() == b"Latest"
+
+
+def test_followup_history_filters_missing_and_unrelated_files(tmp_path):
+    context = {"followups_dir": str(tmp_path)}
+    kind = "pubpeer_comment"
+    paper_audit.save_followup_artifacts(kind, context, "zh", "Original")
+    result = paper_audit.save_followup_artifacts(kind, context, "zh", "Current")
+    previous = Path(result["previous_draft_path"])
+    (previous.parent / "notes.md").write_bytes(b"unrelated")
+    Path(result["log_path"]).write_bytes(b"[{")
+    payload = {"context": context, "history": True, "language": "zh"}
+    versions = paper_audit._report_action_api_response("/followups", payload)["versions"]
+    assert len(versions) == 1
+    assert versions[0]["source"] == "archive"
+    assert paper_audit._report_action_api_response("/followups", {**payload, "language": "en"})["versions"] == []
+    request = {**payload, "revision": versions[0]["id"]}
+    assert paper_audit._report_action_api_response("/followups", request)["text"] == "Original"
+    with pytest.raises(ValueError):
+        paper_audit._report_action_api_response("/followups", {**request, "revision": "notes.md"})
+    with pytest.raises(ValueError):
+        paper_audit._report_action_api_response("/followups", {**request, "language": "en"})
+    previous.unlink()
+    with pytest.raises(ValueError):
+        paper_audit._report_action_api_response("/followups", request)
+    assert Path(result["log_path"]).read_bytes() == b"[{"
+
+
+def test_followup_history_missing_log_and_lazy_selection(tmp_path):
+    directory = tmp_path / "followups"
+    context = {"followups_dir": str(directory)}
+    payload = {"context": context, "language": "en", "history": True}
+
+    def read(**kwargs):
+        return paper_audit._report_action_api_response("/followups", {**payload, **kwargs})
+
+    assert read()["versions"] == []
+    assert not directory.exists()
+    old = paper_audit.save_followup_artifacts("pubpeer_comment", context, "en", "First")
+    Path(old["draft_path"]).write_bytes(b"\xff")
+    broken = paper_audit.save_followup_artifacts("pubpeer_comment", context, "en", "Second")
+    paper_audit.save_followup_artifacts("journal_letter", context, "en", "Letter")
+    latest = paper_audit.save_followup_artifacts("journal_letter", context, "en", "New letter")
+    log = Path(latest["log_path"])
+    log.unlink()
+    # Keep the order deterministic even on filesystems with a coarse clock.
+    newest = "journal_letter.en.20270101-000000-000001.abcdefgh.md"
+    oldest = "pubpeer_comment.en.20261231-235959-999999.ijklmnop.md"
+    Path(latest["previous_draft_path"]).rename(directory / "history" / newest)
+    Path(broken["previous_draft_path"]).rename(directory / "history" / oldest)
+    versions = read()["versions"]
+    assert [v["id"] for v in versions] == [newest, oldest]
+    assert all(v["source"] == "archive" for v in versions)
+    assert read(revision=versions[0]["id"])["text"] == "Letter"
+    with pytest.raises(ValueError, match="UTF-8"):
+        read(revision=versions[1]["id"])
+    assert not log.exists()
+    assert read(context={"followups_dir": str(tmp_path / "other")})["versions"] == []
+    with pytest.raises(ValueError, match="failed_report_followup_blocked"):
+        read(context={**context, "artifact_type": "failed"})
+
+
+def test_followup_history_uses_only_local_regular_backups(tmp_path):
+    context = {"followups_dir": str(tmp_path)}
+    saved = veritas.followups.save_followup_artifacts("journal_letter", context, "zh", "Current", edited_draft="Old")
+    backup = Path(saved["edited_draft_path"])
+    payload = {"context": context, "history": True}
+    history = backup.parent
+    (history / "journal_letter.zh.20270231-000000-000000.abcdefgh.md").write_text("Invalid date")
+    (history / "pubpeer_comment.zh.20270102-120000-000000.abcdefgh.md").mkdir()
+    (history / "journal_letter.zh.not-a-version.md").write_text("Notes")
+    assert [v["id"] for v in paper_audit._report_action_api_response("/followups", payload)["versions"]] == [backup.name]
+    for invalid in ("", None, 5, [backup.name], str(backup), "../" + backup.name, "journal_letter.zh.md"):
+        with pytest.raises(ValueError):
+            paper_audit._report_action_api_response("/followups", {**payload, "revision": invalid})
+    for invalid in ({"history": "yes"}, {"revision": backup.name}, {"history": False, "revision": backup.name}):
+        with pytest.raises(ValueError):
+            paper_audit._report_action_api_response("/followups", {"context": context, **invalid})
+
+
+@pytest.mark.parametrize("link", ["file", "directory", "hardlink"])
+def test_followup_history_ignores_linked_backups(tmp_path, link):
+    context = {"followups_dir": str(tmp_path)}
+    saved = veritas.followups.save_followup_artifacts("journal_letter", context, "zh", "Current", edited_draft="Old")
+    backup = Path(saved["edited_draft_path"])
+    history = backup.parent
+    try:
+        if link == "directory":
+            moved = history.rename(tmp_path / "elsewhere")
+            history.symlink_to(moved, target_is_directory=True)
+        elif link == "file":
+            moved = backup.rename(tmp_path / backup.name)
+            backup.symlink_to(moved)
+        else:
+            (tmp_path / backup.name).hardlink_to(backup)
+    except OSError as exc:
+        pytest.skip(f"Links unavailable on this platform: {exc}")
+    assert paper_audit.load_followup_history(context)["versions"] == []
+    with pytest.raises(ValueError):
+        paper_audit.load_followup_history(context, revision=backup.name)
+
+
+def test_followup_history_is_first_read_after_interrupted_save(tmp_path):
+    context = {"followups_dir": str(tmp_path)}
+    saved = paper_audit.save_followup_artifacts("pubpeer_comment", context, "zh", "Saved on disk")
+    draft, log = Path(saved["draft_path"]), Path(saved["log_path"])
+    old_log = log.read_bytes()
+    _interrupt_followup_save(tmp_path, log.name)
+    draft.write_bytes(b"Edited after exit")
+    version, = paper_audit.load_followup_history(context)["versions"]
+    assert version["source"] == "archive"
+    assert paper_audit.load_followup_history(context, revision=version["id"])["text"] == "Saved on disk"
+    assert draft.read_bytes() == b"Edited after exit"
+    assert log.read_bytes() == old_log
+    assert not (tmp_path / ".followup-pending").exists()
+
+
+def test_followup_history_desktop_handles_disappearing_version_and_failed_report(tmp_path):
+    context = {"followups_dir": str(tmp_path / "followups")}
+    report = tmp_path / "report.audit.json"
+    report.write_text(json.dumps({"report_type": "limited", "meta": context}))
+    app = paper_audit.DesktopGuiApp.__new__(paper_audit.DesktopGuiApp)
+    app.last_run = {"status": "succeeded", "artifacts": {"json": str(report)}}
+    notices, errors = [], []
+    app.messagebox = types.SimpleNamespace(
+        showinfo=lambda title, message: notices.append(title),
+        showerror=lambda title, message: errors.append(message),
+    )
+    app._replace_log_text = lambda *args: pytest.fail("A failed preview replaced the displayed draft")
+    app.open_followup_history("zh")
+    assert notices == ["暂无历史版本"]
+    result = veritas.followups.save_followup_artifacts("journal_letter", context, "zh", "Live", edited_draft="Old")
+    version, = paper_audit.load_followup_history(context)["versions"]
+    Path(result["edited_draft_path"]).unlink()
+    app.preview_followup_version("zh", version)
+    assert "未找到" in errors.pop()
+    report.write_text(json.dumps({"report_type": "failed", "meta": context}))
+    app.open_followup_history("zh")
+    assert errors == ["failed_report_followup_blocked"]
+    assert Path(result["draft_path"]).read_bytes() == b"Live"

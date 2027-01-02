@@ -51,6 +51,7 @@ from .fake_adapters import (
 )
 from .file_utils import _json_load, _json_save, _load_merged_json_dicts, _safe_name
 from .followups import (
+    HISTORY_SOURCE_LABELS,
     _followup_language_instruction,
     _followup_tone_instruction,
     _normalize_custom_concerns,
@@ -63,6 +64,7 @@ from .followups import (
     generate_and_save_followup_draft_from_namespace,
     generate_followup_draft_from_namespace,
     load_existing_followups,
+    load_followup_history,
     normalize_article_identity,
     normalize_followup_language,
     normalize_followup_tone,
@@ -1731,6 +1733,12 @@ class DesktopGuiApp:
                     label=f"{name} · {label}",
                     command=lambda k=kind, lang=language: self.load_followup(k, lang),
                 )
+        menu.add_separator()
+        for language, label in (("zh", "中文"), ("en", "English")):
+            menu.add_command(
+                label=f"历史版本 · {label}",
+                command=lambda lang=language: self.open_followup_history(lang),
+            )
         read_button.configure(menu=menu)
         read_button.pack(side=tk.LEFT)
         self.followup_buttons["load"] = read_button
@@ -2265,6 +2273,68 @@ class DesktopGuiApp:
             self.messagebox.showinfo("暂无草稿", f"本次审查尚未保存 {filename}")
             return
         self._replace_log_text(f"草稿 · {filename}", draft["text"])
+
+    def open_followup_history(self, language):
+        try:
+            context = desktop_gui_followup_context(self._current_followup_run())
+            versions = load_followup_history(context, language)["versions"]
+        except (OSError, ValueError) as exc:
+            self.messagebox.showerror("读取历史版本失败", _brief_text(str(exc), 240))
+            return
+        if not versions:
+            self.messagebox.showinfo("暂无历史版本", "本次审查在当前语言下暂无备份。")
+            return
+
+        tk, ttk = self.tk, self.ttk
+        window = tk.Toplevel(self.root)
+        window.title("历史版本 · " + ("中文" if language == "zh" else "English"))
+        window.transient(self.root)
+        frame = ttk.Frame(window, padding=14, style="App.TFrame")
+        frame.pack(fill=tk.BOTH, expand=True)
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(0, weight=1)
+        table = ttk.Treeview(frame, columns=("time", "kind", "source"), show="headings", selectmode="browse")
+        for column, label, width in (("time", "备份时间", 240), ("kind", "类型", 110), ("source", "来源", 130)):
+            table.heading(column, text=label, anchor=tk.W)
+            table.column(column, width=width, anchor=tk.W)
+        scroll = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=table.yview)
+        table.configure(yscrollcommand=scroll.set)
+        table.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=0, column=1, sticky="ns")
+        for index, version in enumerate(versions):
+            kind = "PubPeer" if version["kind"] == "pubpeer_comment" else "期刊信"
+            saved = version["saved_at"].replace("T", " ")
+            source = HISTORY_SOURCE_LABELS[version["source"]]
+            table.insert("", tk.END, iid=str(index), values=(saved, kind, source))
+
+        def preview(event=None):
+            selected = table.selection()
+            if not selected:
+                return
+            window.destroy()
+            self.preview_followup_version(language, versions[int(selected[0])])
+
+        table.selection_set("0")
+        table.focus("0")
+        table.focus_set()
+        table.bind("<Double-1>", lambda event: preview() if table.identify_row(event.y) else None)
+        window.bind("<Return>", preview)
+        window.bind("<Escape>", lambda event: window.destroy())
+        ttk.Button(frame, text="只读预览", command=preview, style="Primary.TButton").grid(
+            row=1, column=0, columnspan=2, sticky=tk.E, pady=(12, 0),
+        )
+        window.grab_set()
+
+    def preview_followup_version(self, language, version):
+        try:
+            context = desktop_gui_followup_context(self._current_followup_run())
+            draft = load_followup_history(context, language, revision=version["id"])
+        except (OSError, ValueError) as exc:
+            self.messagebox.showerror("读取历史版本失败", _brief_text(str(exc), 240))
+            return
+        filename = _followup_draft_filename(draft["kind"], language)
+        saved = draft["saved_at"].replace("T", " ")
+        self._replace_log_text(f"历史版本 · {filename} · {saved}", draft["text"])
 
     def generate_followup(self, kind):
         label = DESKTOP_GUI_FOLLOWUP_LABELS.get(kind, kind)
