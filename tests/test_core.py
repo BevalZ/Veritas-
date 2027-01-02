@@ -10,6 +10,8 @@ from pathlib import Path
 import zipfile
 import zlib
 
+import pytest
+
 import paper_audit
 import veritas
 from veritas.models import AuditReportModel, EvidenceFinding, audit_report_from_dict, model_to_dict
@@ -8256,3 +8258,238 @@ def test_followup_concurrent_saves_keep_all_versions(tmp_path):
     files = [Path(saved[0]["draft_path"]), *(tmp_path / "history").glob("*.md")]
     assert sorted(path.read_text(encoding="utf-8") for path in files) == versions
     assert len(json.loads(Path(saved[0]["log_path"]).read_text(encoding="utf-8"))) == len(versions)
+
+
+def test_followup_regeneration_round_trips_web_and_desktop(monkeypatch, tmp_path):
+    report = tmp_path / "paper.audit.json"
+    meta = {"followups_dir": str(tmp_path / "run" / "followups"), "paper_identity": {"title": "Paper"}}
+    report.write_text(json.dumps({"report_type": "complete", "meta": meta}), encoding="utf-8")
+    run = {"status": "succeeded", "artifacts": {"json": str(report)}}
+    kind = "journal_letter"
+    payload = {"context": meta, "kind": kind, "language": "en", "disclaimer_confirmed": True}
+    texts = iter(["Original", "Desktop revision", "Web revision"])
+    monkeypatch.setattr(paper_audit, "generate_followup_draft", lambda *a, **kw: next(texts))
+    first = paper_audit._report_action_api_response("/generate", payload)
+    draft = Path(first["paths"]["draft_path"])
+    edited = "审阅人修改\r\nSecond line\r\n".encode()
+    draft.write_bytes(edited)
+
+    desktop = paper_audit.desktop_gui_generate_followup_draft(kind, run, language="en")
+    assert Path(desktop["paths"]["previous_draft_path"]).read_bytes() == edited
+    loaded = paper_audit._report_action_api_response("/followups", payload)
+    assert loaded["drafts"][kind]["text"] == "Desktop revision"
+
+    app = paper_audit.DesktopGuiApp.__new__(paper_audit.DesktopGuiApp)
+    app.last_run = run
+    previews = []
+    app._replace_log_text = lambda title, text: previews.append(text)
+    app.load_followup(kind, "en")
+    web = paper_audit._report_action_api_response("/generate", payload)
+    app.load_followup(kind, "en")
+    assert previews == ["Desktop revision", "Web revision"]
+    assert Path(web["paths"]["previous_draft_path"]).read_bytes() == b"Desktop revision"
+    assert Path(desktop["paths"]["previous_draft_path"]).read_bytes() == edited
+    assert web["paths"]["draft_path"] == str(draft)
+    log = json.loads(Path(web["paths"]["log_path"]).read_bytes())
+    assert len(log) == 3
+    assert [item["previous_draft_path"] for item in log[1:]] == [
+        desktop["paths"]["previous_draft_path"], web["paths"]["previous_draft_path"],
+    ]
+
+
+@pytest.mark.parametrize("target", ["article_identity.json", "followup_generation_log.json", "pubpeer_comment.zh.md"])
+def test_followup_failed_replace_keeps_manual_draft_and_metadata(monkeypatch, tmp_path, target):
+    context = {"followups_dir": str(tmp_path), "paper_identity": {"title": "Original"}}
+    kind = "pubpeer_comment"
+    first = paper_audit.save_followup_artifacts(kind, context, "zh", "First")
+    Path(first["draft_path"]).write_bytes(b"Edited\r\n")
+    before = {p: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()}
+    replace = Path.replace
+
+    def fail_replace(self, destination):
+        if Path(destination) == tmp_path / target:
+            raise PermissionError("injected failure")
+        return replace(self, destination)
+
+    monkeypatch.setattr(paper_audit, "generate_followup_draft", lambda *a, **kw: "New")
+    request = {"context": context, "kind": kind, "identity": {"title": "New"}, "disclaimer_confirmed": True}
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", fail_replace)
+        with pytest.raises(OSError, match=target):
+            paper_audit._report_action_api_response("/generate", request)
+    assert {p: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()} == before
+    retry = paper_audit._report_action_api_response("/generate", request)
+    assert Path(retry["paths"]["previous_draft_path"]).read_bytes() == b"Edited\r\n"
+    assert len(json.loads(Path(first["log_path"]).read_bytes())) == 2
+
+
+@pytest.mark.parametrize("damaged", [b'[{"kind":', b'{"records": []}', b"\xff"])
+def test_followup_invalid_log_blocks_desktop_overwrite(tmp_path, monkeypatch, damaged):
+    report = tmp_path / "report.audit.json"
+    report.write_text('{"report_type":"complete"}', encoding="utf-8")
+    run = {"status": "succeeded", "artifacts": {"json": str(report)}}
+    context = paper_audit.desktop_gui_followup_context(run)
+    paths = paper_audit.save_followup_artifacts("pubpeer_comment", context, "zh", "Old")
+    Path(paths["draft_path"]).write_bytes(b"edited by hand")
+    Path(paths["log_path"]).write_bytes(damaged)
+    folder = Path(paths["followups_dir"])
+    before = {p: p.read_bytes() for p in folder.iterdir()}
+    monkeypatch.setattr(paper_audit, "generate_followup_draft", lambda *a, **kw: "Replacement")
+    with pytest.raises(OSError, match="followup_generation_log.json"):
+        paper_audit.desktop_gui_generate_followup_draft("pubpeer_comment", run)
+    assert {p: p.read_bytes() for p in folder.iterdir()} == before
+
+
+def test_followup_backup_flush_failure_prevents_replacement(monkeypatch, tmp_path):
+    import os
+
+    def disk_full(fd):
+        raise OSError("disk full")
+
+    context = {"followups_dir": str(tmp_path)}
+    paths = paper_audit.save_followup_artifacts("journal_letter", context, "zh", "First")
+    Path(paths["draft_path"]).write_bytes(b"\xff\x00\r\n")
+    before = {p: p.read_bytes() for p in tmp_path.iterdir()}
+    monkeypatch.setattr(os, "fsync", disk_full)
+    with pytest.raises(OSError, match="备份失败"):
+        paper_audit.save_followup_artifacts("journal_letter", context, "zh", "Second")
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+def _save_followup_in_process(context, text, start):
+    start.wait(timeout=30)
+    paper_audit.save_followup_artifacts("journal_letter", context, "en", text)
+
+
+def test_followup_separate_processes_keep_each_revision_and_log_entry(tmp_path):
+    import multiprocessing
+
+    context = {"followups_dir": str(tmp_path)}
+    first = paper_audit.save_followup_artifacts("journal_letter", context, "en", "Original")
+    draft = Path(first["draft_path"])
+    draft.write_bytes(b"Manual change\r\n")
+    versions = ["Web", "Desktop", "Second window"]
+    mp = multiprocessing.get_context("spawn")
+    start = mp.Barrier(len(versions))
+    writers = [mp.Process(target=_save_followup_in_process, args=(context, text, start)) for text in versions]
+    for writer in writers:
+        writer.start()
+    try:
+        for writer in writers:
+            writer.join(timeout=40)
+            assert writer.exitcode == 0
+    finally:
+        for writer in writers:
+            if writer.is_alive():
+                writer.kill()
+                writer.join()
+    records = json.loads(Path(first["log_path"]).read_bytes())
+    assert len(records) == len(versions) + 1
+    archives = [Path(record["previous_draft_path"]) for record in records[1:]]
+    assert archives[0].read_bytes() == b"Manual change\r\n"
+    assert sorted(p.read_bytes() for p in [*archives[1:], draft]) == sorted(t.encode() for t in versions)
+
+
+def test_followup_web_edits_are_archived_locally_without_entering_prompt(monkeypatch, tmp_path):
+    context = {"followups_dir": str(tmp_path), "paper_identity": {"title": "Paper"}}
+    kind = "pubpeer_comment"
+    first = paper_audit.save_followup_artifacts(kind, context, "zh", "First")
+    disk_edit = "磁盘手改稿\r\n".encode()
+    Path(first["draft_path"]).write_bytes(disk_edit)
+    web_edit = "网页手改稿\nPrivate note"
+    prompts = []
+
+    def generate(messages, **kwargs):
+        prompts.append(messages)
+        return "New version"
+
+    monkeypatch.setattr(paper_audit, "call_llm_messages", generate)
+    payload = {"kind": kind, "context": context, "edited_draft": web_edit, "disclaimer_confirmed": True}
+    result = paper_audit._report_action_api_response("/generate", payload)
+    paths = result["paths"]
+    assert Path(paths["previous_draft_path"]).read_bytes() == disk_edit
+    assert Path(paths["edited_draft_path"]).read_bytes() == web_edit.encode()
+    assert Path(paths["draft_path"]).read_bytes() == b"New version"
+    log = json.loads(Path(paths["log_path"]).read_bytes())
+    assert log[-1]["edited_draft_path"] == paths["edited_draft_path"]
+    assert len(prompts) == 1
+    assert "Private note" not in json.dumps([prompts, log, result])
+
+    # An identical generation still needs to keep a distinct browser edit.
+    payload["edited_draft"] = "Another note"
+    retry = paper_audit._report_action_api_response("/generate", payload)
+    assert "previous_draft_path" not in retry["paths"]
+    assert Path(retry["paths"]["edited_draft_path"]).read_bytes() == b"Another note"
+    payload["edited_draft"] = "New version"
+    unchanged = paper_audit._report_action_api_response("/generate", payload)
+    assert "edited_draft_path" not in unchanged["paths"]
+    assert len(list((tmp_path / "history").glob("*.md"))) == 3
+    Path(paths["draft_path"]).write_bytes(b"Shared edit")
+    payload["edited_draft"] = "Shared edit"
+    shared = paper_audit._report_action_api_response("/generate", payload)["paths"]
+    assert shared["edited_draft_path"] == shared["previous_draft_path"]
+    assert Path(shared["edited_draft_path"]).read_bytes() == b"Shared edit"
+    assert len(list((tmp_path / "history").glob("*.md"))) == 4
+
+
+def test_followup_web_edit_backup_failure_blocks_even_identical_regeneration(monkeypatch, tmp_path):
+    context = {"followups_dir": str(tmp_path)}
+    kind = "journal_letter"
+    paper_audit.save_followup_artifacts(kind, context, "zh", "Original")
+    (tmp_path / "history").write_bytes(b"occupied")
+    before = {p: p.read_bytes() for p in tmp_path.iterdir()}
+    monkeypatch.setattr(paper_audit, "generate_followup_draft", lambda *a, **kw: "Original")
+    with pytest.raises(OSError, match="备份失败"):
+        paper_audit._report_action_api_response("/generate", {
+            "context": context, "kind": kind, "edited_draft": "Browser edit", "disclaimer_confirmed": True,
+        })
+    assert {p: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("generated", ["First", "Different"])
+def test_followup_preserves_external_edit_during_save(monkeypatch, tmp_path, generated):
+    context = {"followups_dir": str(tmp_path), "paper_identity": {"title": "Original"}}
+    kind = "journal_letter"
+    paths = paper_audit.save_followup_artifacts(kind, context, "en", "First")
+    draft, log, identity = (Path(paths[key]) for key in ("draft_path", "log_path", "identity_path"))
+    saved = (log.read_bytes(), identity.read_bytes())
+    context["paper_identity"]["title"] = "New"
+    replace = Path.replace
+
+    def edit_before_publication(self, destination):
+        result = replace(self, destination)
+        if destination == log and draft.read_bytes() == b"First":
+            draft.write_bytes(b"Reviewer's latest save\r\n")
+        return result
+
+    monkeypatch.setattr(Path, "replace", edit_before_publication)
+    with pytest.raises(OSError, match="原稿已被编辑"):
+        paper_audit.save_followup_artifacts(kind, context, "en", generated)
+    assert draft.read_bytes() == b"Reviewer's latest save\r\n"
+    assert (log.read_bytes(), identity.read_bytes()) == saved
+    assert not list(tmp_path.glob(".followup-*"))
+
+
+def test_followup_failed_rollback_retains_recovery_files(monkeypatch, tmp_path):
+    context = {"followups_dir": str(tmp_path), "paper_identity": {"title": "Original"}}
+    kind = "pubpeer_comment"
+    paths = paper_audit.save_followup_artifacts(kind, context, "zh", "Manual text")
+    draft, log, identity = (Path(paths[key]) for key in ("draft_path", "log_path", "identity_path"))
+    saved_log = log.read_bytes()
+    saved_identity = identity.read_bytes()
+    context["paper_identity"]["title"] = "New"
+    replace = Path.replace
+
+    def fail_publication_and_rollback(self, destination):
+        if destination == draft or (destination == log and self.suffix == ".bak"):
+            raise PermissionError("storage error")
+        return replace(self, destination)
+
+    monkeypatch.setattr(Path, "replace", fail_publication_and_rollback)
+    with pytest.raises(OSError, match="恢复文件") as error:
+        paper_audit.save_followup_artifacts(kind, context, "zh", "Replacement")
+    recovery, = tmp_path.glob(".followup-*")
+    assert str(recovery) in str(error.value)
+    assert (recovery / (log.name + ".bak")).read_bytes() == saved_log
+    assert draft.read_bytes() == b"Manual text"
+    assert identity.read_bytes() == saved_identity

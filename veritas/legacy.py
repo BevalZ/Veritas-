@@ -1131,6 +1131,7 @@ def generate_and_save_followup_draft(
     tone="conservative",
     disclaimer_confirmed=False,
     timeout=None,
+    edited_draft=None,
 ):
     return generate_and_save_followup_draft_from_namespace(
         globals(),
@@ -1143,6 +1144,7 @@ def generate_and_save_followup_draft(
         tone=tone,
         disclaimer_confirmed=disclaimer_confirmed,
         timeout=timeout,
+        edited_draft=edited_draft,
     )
 
 
@@ -1721,6 +1723,17 @@ class DesktopGuiApp:
             button = ttk.Button(artifact_frame, text=label, command=lambda k=kind: self.generate_followup(k), state=tk.DISABLED, style="Artifact.TButton")
             button.pack(side=tk.LEFT, padx=(0, 8))
             self.followup_buttons[kind] = button
+        read_button = ttk.Menubutton(artifact_frame, text="读取草稿", state=tk.DISABLED, style="Artifact.TMenubutton")
+        menu = tk.Menu(read_button, tearoff=False)
+        for language, label in (("zh", "中文"), ("en", "English")):
+            for kind, name in (("pubpeer_comment", "PubPeer"), ("journal_letter", "Letter")):
+                menu.add_command(
+                    label=f"{name} · {label}",
+                    command=lambda k=kind, lang=language: self.load_followup(k, lang),
+                )
+        read_button.configure(menu=menu)
+        read_button.pack(side=tk.LEFT)
+        self.followup_buttons["load"] = read_button
 
         log_frame = ttk.Frame(right, padding=12, style="LogCard.TFrame")
         log_frame.grid(row=1, column=0, sticky="nsew")
@@ -1808,8 +1821,11 @@ class DesktopGuiApp:
         style.map("Tiny.TButton", background=[("active", "#edf4ff"), ("disabled", "#d6d7d9")])
         style.configure("Danger.TButton", background=colors["danger"], foreground="#ffffff", font=("Avenir Next", 9, "bold"), padding=(10, 7), borderwidth=0)
         style.map("Danger.TButton", background=[("active", colors["danger_dark"]), ("disabled", "#d6d7d9")])
-        style.configure("Artifact.TButton", background="#eef6ff", foreground="#1f4f7a", font=("Avenir Next", 9, "bold"), padding=(10, 7), borderwidth=0)
-        style.map("Artifact.TButton", background=[("active", "#e6f0ff"), ("disabled", "#e4e5e8")], foreground=[("disabled", "#8c8c91")])
+        for name in ("Artifact.TButton", "Artifact.TMenubutton"):
+            style.configure(name, width=0, background="#eef6ff", foreground="#1f4f7a",
+                            font=("Avenir Next", 9, "bold"), padding=(10, 7), borderwidth=0)
+            style.map(name, background=[("active", "#e6f0ff"), ("disabled", "#e4e5e8")],
+                      foreground=[("disabled", "#8c8c91")])
 
     def _sidebar_checkbutton(self, parent, text, variable):
         tk = self.tk
@@ -2236,6 +2252,19 @@ class DesktopGuiApp:
     def _set_followup_buttons_state(self, state):
         for button in getattr(self, "followup_buttons", {}).values():
             button.configure(state=state)
+
+    def load_followup(self, kind, language):
+        try:
+            context = desktop_gui_followup_context(self._current_followup_run())
+            draft = load_existing_followups(context, language)["drafts"].get(kind)
+        except (OSError, ValueError) as exc:
+            self.messagebox.showerror("读取草稿失败", _brief_text(str(exc), 240))
+            return
+        filename = _followup_draft_filename(kind, language)
+        if draft is None:
+            self.messagebox.showinfo("暂无草稿", f"本次审查尚未保存 {filename}")
+            return
+        self._replace_log_text(f"草稿 · {filename}", draft["text"])
 
     def generate_followup(self, kind):
         label = DESKTOP_GUI_FOLLOWUP_LABELS.get(kind, kind)

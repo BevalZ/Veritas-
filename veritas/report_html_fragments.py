@@ -1014,6 +1014,8 @@ def _html_report_base_css(risk_color):
     color: var(--text-muted);
     font-size: 13px;
     margin: 8px 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
   }}
   .web-action-status.error {{
     color: #b42318;

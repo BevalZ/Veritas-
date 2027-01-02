@@ -137,8 +137,8 @@ semantic_result = semantic_cache.get(cache_key)
 
 - `build_followup_generation_context(context, identity=None, selected_issues=None, custom_concerns=None, tone="conservative") -> dict`
 - `build_followup_prompt(kind, context, language="zh", tone=None) -> list[dict]`
-- `generate_and_save_followup_draft(kind, context, language="zh", identity=None, selected_issues=None, custom_concerns=None, tone="conservative", disclaimer_confirmed=False, timeout=None) -> dict`
-- `generate_and_save_followup_draft_from_namespace(namespace, kind, context, language="zh", identity=None, selected_issues=None, custom_concerns=None, tone="conservative", disclaimer_confirmed=False, timeout=None) -> dict`
+- `generate_and_save_followup_draft(kind, context, language="zh", identity=None, selected_issues=None, custom_concerns=None, tone="conservative", disclaimer_confirmed=False, timeout=None, edited_draft=None) -> dict`
+- `generate_and_save_followup_draft_from_namespace(namespace, kind, context, language="zh", identity=None, selected_issues=None, custom_concerns=None, tone="conservative", disclaimer_confirmed=False, timeout=None, edited_draft=None) -> dict`
 - `load_existing_followups(context, language="zh") -> dict`
 - Report action service routes:
   - `POST /generate`
@@ -159,7 +159,16 @@ semantic_result = semantic_cache.get(cache_key)
   on-disk bytes under `followups/history/` before replacing the current
   file. Return and log `previous_draft_path` only when an archive was
   written. A backup failure must leave the draft, identity and log intact.
-  Verify manual edits, identical retries and concurrent same-process saves.
+  Flush and sync each archive before publishing the new version.
+- For a changed browser preview of the same kind and language, send
+  `edited_draft` as a separate optional string in `POST /generate`. Keep
+  it out of prompts and logs. If it differs from the new draft, return
+  `paths.edited_draft_path` and record that path in the generation log.
+  Reuse the disk archive if both edits have identical bytes.
+- Coordinate readers and writers per directory across processes. Validate
+  the log before changing files. Stage metadata and rollback copies on the
+  same filesystem, then replace the live Markdown file last. Cache helpers
+  that swallow I/O errors cannot confirm a successful save.
 - Follow-up generation must persist:
   - `followups/article_identity.json`
   - `followups/pubpeer_comment.<zh|en>.md`
@@ -183,6 +192,10 @@ semantic_result = semantic_cache.get(cache_key)
 - Missing manual-review confirmation -> `manual_review_confirmation_required`.
 - `artifact_type == "failed"` -> `failed_report_followup_blocked`.
 - Unsupported kind -> `unsupported action kind`.
+- Non-string, non-null `edited_draft` -> `invalid_edited_draft`.
+- Damaged log, failed backup, failed file replacement or conflicting edit
+  -> report the error in both clients, preserve the current draft and undo
+  metadata changes. Keep recovery copies if rollback fails.
 - Local action service unavailable from HTML -> show service URL and
   `python paper_audit.py --serve-report-actions --report-actions-port <port>`.
 - Limited report -> generation allowed, but prompt must request a scope
@@ -195,6 +208,8 @@ semantic_result = semantic_cache.get(cache_key)
   written.
 - Base: User reopens an old HTML report, starts the action service, and the page
   loads existing drafts from `followups/`.
+- Reloading from an open report must retrieve the latest draft from disk,
+  including a version just saved by the desktop app.
 - Bad: A failed diagnostic report generates a journal letter or a draft is shown
   only in browser state without a Markdown artifact.
 
@@ -208,6 +223,10 @@ semantic_result = semantic_cache.get(cache_key)
 - Unit test prompt payload includes confirmed identity, selected evidence,
   `source=user_added` concerns, tone, and limited scope.
 - Unit test loads existing follow-up artifacts.
+- Test different disk and browser edits, identical retries, failed writes
+  and truncated logs. Check prior bytes, log entries and both client reads.
+  Race threads and separate processes. Every distinct generated version
+  must appear in the archived sequence or as the current file.
 
 ### 7. Wrong vs Correct
 
@@ -228,6 +247,7 @@ result = generate_and_save_followup_draft(
     identity=payload.get("identity"),
     selected_issues=payload.get("selected_issues"),
     custom_concerns=payload.get("custom_concerns"),
+    edited_draft=payload.get("edited_draft"),
     tone=payload.get("tone"),
     disclaimer_confirmed=bool(payload.get("disclaimer_confirmed")),
 )
@@ -721,6 +741,9 @@ license-files = ["LICENSE"]
   artifact, build the same formal report action context used by HTML reports,
   call `generate_and_save_followup_draft(...)`, and persist drafts under the
   normal `followups/` directory. Do not add a second prompt/save path.
+- `DesktopGuiApp.load_followup(kind, language)` must rebuild the context
+  from the recorded report JSON and use `load_existing_followups` for the
+  read-only preview. Loading a draft never generates text or appends a log entry.
 - Desktop GUI follow-up actions must be enabled only for successful complete or
   limited reports with a recorded JSON artifact. Failed diagnostic reports must
   remain blocked by `failed_report_followup_blocked`.

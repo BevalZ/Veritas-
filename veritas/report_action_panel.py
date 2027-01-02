@@ -32,6 +32,22 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
     const serviceUrl = {service_url_json};
     const startupCommand = {startup_command_json};
     let reportContext = {{}};
+    let loadSequence = 0;
+    let displayedDraft = {{text: ''}};
+    function showDraft(kind, language, text) {{
+      outputEl.value = text || '';
+      displayedDraft = {{kind, language, text: outputEl.value}};
+    }}
+    function confirmDiscardEdits() {{
+      return outputEl.value === displayedDraft.text ||
+        window.confirm('当前草稿有未保存的修改。要放弃这些修改并显示另一份草稿吗？');
+    }}
+    function setGenerating(busy) {{
+      outputEl.readOnly = busy;
+      document.querySelectorAll('[data-action-kind], [data-existing-kind], #draft-language').forEach(function(el) {{
+        el.disabled = busy;
+      }});
+    }}
     function esc(value) {{
       return String(value == null ? '' : value).replace(/[&<>"']/g, function(ch) {{
         return {{ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }}[ch];
@@ -114,13 +130,12 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
       }}).join(' ');
       existingEl.querySelectorAll('[data-existing-kind]').forEach(function(btn) {{
         btn.addEventListener('click', function() {{
-          const kind = btn.getAttribute('data-existing-kind');
-          outputEl.value = drafts[kind] && drafts[kind].text ? drafts[kind].text : '';
-          setStatus('已载入已生成的 ' + (actionLabels[kind] || kind) + '。', false);
+          loadExisting(btn.getAttribute('data-existing-kind'));
         }});
       }});
     }}
-    async function loadExisting() {{
+    async function loadExisting(kind) {{
+      const sequence = ++loadSequence;
       const context = readContext();
       if (context.artifact_type === 'failed') {{
         setStatus('失败诊断报告不允许生成 PubPeer Comment 或期刊 Letter；请先修复关键服务后重新生成审查报告。', true);
@@ -134,13 +149,27 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
           body: JSON.stringify({{ context: context, language: (languageEl && languageEl.value) || 'zh' }})
         }});
         const data = await resp.json();
-        if (!resp.ok || !data.ok) {{ throw new Error(data.error || ('HTTP ' + resp.status)); }}
-        if (data.identity && (data.identity.title || data.identity.journal || data.identity.authors)) {{
+        if (sequence !== loadSequence) {{ return; }}
+        if (!resp.ok || !data.ok) {{
+          setStatus('读取草稿失败，' + (data.error || ('HTTP ' + resp.status)), true);
+          return;
+        }}
+        if (!kind && data.identity && (data.identity.title || data.identity.journal || data.identity.authors)) {{
           populateIdentity(data.identity);
         }}
         renderExisting(data);
+        if (kind) {{
+          const draft = data.drafts && data.drafts[kind];
+          if (!draft) {{
+            setStatus('当前语言未找到 ' + actionLabels[kind] + ' 草稿。', true);
+            return;
+          }}
+          if (!confirmDiscardEdits()) {{ return; }}
+          showDraft(kind, data.language, draft.text);
+          setStatus('已从磁盘载入 ' + actionLabels[kind] + '。' + draft.path, false);
+        }}
       }} catch (err) {{
-        serviceFailure('读取已生成草稿失败', err);
+        if (sequence === loadSequence) {{ serviceFailure('读取已生成草稿失败', err); }}
       }}
     }}
     async function generate(kind) {{
@@ -154,8 +183,12 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
         return;
       }}
       const language = (languageEl && languageEl.value) || 'zh';
+      const sameDraft = displayedDraft.kind === kind && displayedDraft.language === language;
+      if (!sameDraft && !confirmDiscardEdits()) {{ return; }}
+      const edited = sameDraft && outputEl.value !== displayedDraft.text ? outputEl.value : undefined;
+      ++loadSequence;
+      setGenerating(true);
       setStatus('正在生成 ' + languageLabels[language] + ' ' + actionLabels[kind] + ' ...', false);
-      outputEl.value = '';
       try {{
         const resp = await fetch(generateUrl, {{
           method: 'POST',
@@ -164,6 +197,7 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
             kind,
             context,
             language,
+            edited_draft: edited,
             tone: (toneEl && toneEl.value) || 'conservative',
             identity: identityFromForm(),
             selected_issues: selectedIssues(),
@@ -173,16 +207,25 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
         }});
         const data = await resp.json();
         if (!resp.ok || !data.ok) {{
-          throw new Error(data.error || ('HTTP ' + resp.status));
+          setStatus('生成失败，' + (data.error || ('HTTP ' + resp.status)), true);
+          return;
         }}
-        outputEl.value = data.text || '';
-        const path = data.paths && data.paths.draft_path ? ' 已保存: ' + data.paths.draft_path : '';
+        const path = data.paths && data.paths.draft_path ? '\\n最新版已保存到 ' + data.paths.draft_path : '';
         const previous = data.paths && data.paths.previous_draft_path;
-        const backup = previous ? ' 原稿已备份到 ' + previous : '';
-        setStatus('已生成 ' + actionLabels[kind] + '。请人工核对后再使用。' + path + backup, false);
+        const backup = previous ? '\\n原稿已备份到 ' + previous : '';
+        const editedPath = data.paths && data.paths.edited_draft_path;
+        if (edited !== undefined && edited !== data.text && !editedPath) {{
+          setStatus('本机服务未确认备份网页修改稿，已保留文本框内容。请复制修改稿并重启动作服务。' + path + backup, true);
+          return;
+        }}
+        showDraft(kind, language, data.text);
+        const savedEdit = editedPath && editedPath !== previous ? '\\n网页修改稿已备份到 ' + editedPath : '';
+        setStatus('已生成 ' + actionLabels[kind] + '。请人工核对后再使用。' + path + backup + savedEdit, false);
         loadExisting();
       }} catch (err) {{
         serviceFailure('生成失败', err);
+      }} finally {{
+        setGenerating(false);
       }}
     }}
     document.querySelectorAll('[data-action-kind]').forEach((btn) => {{
@@ -200,7 +243,7 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
     const initialContext = readContext();
     populateIdentity(initialContext.paper_identity || {{}});
     renderEvidence(initialContext);
-    if (languageEl) {{ languageEl.addEventListener('change', loadExisting); }}
+    if (languageEl) {{ languageEl.addEventListener('change', () => loadExisting()); }}
     loadExisting();
   }})();
   </script>"""
@@ -262,7 +305,7 @@ def format_web_action_panel_html(report, pdf_path, meta, stat_result):
     </label>
     <div id="existing-followups" class="existing-followups"></div>
     <div id="web-action-status" class="web-action-status">动作服务: <code>{_html_escape(service_url)}</code></div>
-    <textarea id="generated-draft" class="generated-draft" spellcheck="false" placeholder="生成的草稿会显示在这里，可直接编辑。"></textarea>
+    <textarea id="generated-draft" class="generated-draft" spellcheck="false" placeholder="可在这里编辑。重新生成同类型、同语言的草稿时，网页修改稿会备份到本机。"></textarea>
   </div>
   <script id="paper-audit-action-context" type="application/json">{context_json}</script>
 {_web_action_panel_script(generate_url_json, followups_url_json, service_url_json, startup_command_json)}"""

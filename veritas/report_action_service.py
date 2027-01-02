@@ -127,6 +127,7 @@ def report_action_api_response_from_namespace(namespace, route, payload):
         tone=payload.get("tone"),
         disclaimer_confirmed=bool(payload.get("disclaimer_confirmed")),
         timeout=_namespace_value(namespace, "LLM_TIMEOUT"),
+        edited_draft=payload.get("edited_draft"),
     )
     return {
         "ok": True,
