@@ -112,23 +112,44 @@ def audit_limited_reasons(args, meta: Dict[str, Any], has_pdf_input=False) -> Li
     return reasons
 
 
+def _all_online_checks_failed(audit, statuses):
+    """Use full counts, falling back to available detail for older reports."""
+    checked = audit.get("online_checked")
+    errors = audit.get("online_error_count")
+    if errors is None:
+        attempted = [status for status in statuses if status and status != "skipped"]
+        errors = attempted.count("error")
+        if checked is None:
+            checked = len(attempted)
+    return bool(checked) and errors == checked
+
+
 def coverage_blocking_failure(meta: Dict[str, Any]) -> Tuple[str, str, Dict[str, Any]]:
     """Return capability failure if relevant content exists but a critical service failed service-wide."""
     meta = meta or {}
     reference_audit = meta.get("reference_audit") or {}
-    references = reference_audit.get("references") or []
-    if reference_audit.get("reference_count", 0) and reference_audit.get("online_enabled") and references:
-        checked = [ref.get("online") or {} for ref in references if (ref.get("online") or {}).get("online_status")]
-        if checked and all(item.get("online_status") == "error" for item in checked):
-            return "reference_lookup", "参考文献在线核验服务全部失败。", {"reference_count": reference_audit.get("reference_count"), "online_checked": reference_audit.get("online_checked")}
+    if reference_audit.get("reference_count") and reference_audit.get("online_enabled"):
+        statuses = (
+            (ref.get("online") or {}).get("online_status")
+            for ref in reference_audit.get("references") or []
+        )
+        if _all_online_checks_failed(reference_audit, statuses):
+            return "reference_lookup", "参考文献在线核验服务全部失败。", {
+                "reference_count": reference_audit.get("reference_count"),
+                "online_checked": reference_audit.get("online_checked"),
+            }
 
     resource_audit = meta.get("resource_audit") or {}
-    resources = resource_audit.get("resources") or []
-    if resource_audit.get("resource_count", 0) and resource_audit.get("online_enabled") and resources:
-        checked = [item.get("availability") or {} for item in resources if (item.get("availability") or {}).get("status")]
-        provider_errors = [item for item in checked if item.get("status") == "error"]
-        if checked and provider_errors and len(provider_errors) == len(checked):
-            return "resource_availability", "代码仓库与在线资源可用性校检服务全部失败。", {"resource_count": resource_audit.get("resource_count"), "online_checked": resource_audit.get("online_checked")}
+    if resource_audit.get("resource_count") and resource_audit.get("online_enabled"):
+        statuses = (
+            (item.get("availability") or {}).get("status")
+            for item in resource_audit.get("resources") or []
+        )
+        if _all_online_checks_failed(resource_audit, statuses):
+            return "resource_availability", "代码仓库与在线资源可用性校检服务全部失败。", {
+                "resource_count": resource_audit.get("resource_count"),
+                "online_checked": resource_audit.get("online_checked"),
+            }
 
     image_audit = meta.get("image_audit") or {}
     images = image_audit.get("images") or []

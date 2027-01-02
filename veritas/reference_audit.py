@@ -138,6 +138,7 @@ def audit_references_from_namespace(namespace, references_text, online=False, on
         )
 
     issues = []
+    online_error_count = 0
     for idx, ref in enumerate(refs, 1):
         ref_issues = _reference_base_issues(ref, current_year)
 
@@ -146,6 +147,8 @@ def audit_references_from_namespace(namespace, references_text, online=False, on
             online_result = ref.get("online") or online_cache.get(cache_key) or {}
             ref["online"] = online_result
             online_status = online_result.get("online_status")
+            if online_status == "error":
+                online_error_count += 1
             if online_status in {"not_found", "weak", "error"}:
                 ref_issues.append(f"online_{online_status}")
             ref_issues.extend(online_result.get("problems") or [])
@@ -160,6 +163,7 @@ def audit_references_from_namespace(namespace, references_text, online=False, on
         "year_count": sum(1 for r in refs if r.get("year")),
         "online_enabled": bool(online),
         "online_checked": online_checked,
+        "online_error_count": online_error_count,
         "issues": issues,
         "references": refs[:200],
         "note": (

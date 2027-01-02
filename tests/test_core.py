@@ -8018,3 +8018,49 @@ def test_cache_only_cli_skips_preflight_and_rejects_fresh_before_cleanup(tmp_pat
     conflict = subprocess.run([*command, "--fresh"], check=False, **options)
     assert conflict.returncode == 2 and b"--llm-cache-only" in conflict.stderr
     assert saved.read_bytes() == before
+
+
+def test_reference_outage_uses_all_checked_results_before_truncation(monkeypatch):
+    def references(_text):
+        return [{"text": f"Test reference {i}", "doi": f"10.1234/{i}"} for i in range(201)]
+
+    def verify(ref, timeout):
+        return {"online_status": "verified" if ref["doi"] == "10.1234/200" else "error"}
+
+    monkeypatch.setattr(paper_audit, "parse_references", references)
+    monkeypatch.setattr(paper_audit, "verify_reference_online", verify)
+    result = paper_audit.audit_references("refs", online=True, online_limit=None)
+    assert len(result["references"]) == 200 and result["online_checked"] == 201
+    assert not paper_audit.coverage_blocking_failure({"reference_audit": result})[0]
+    assert result["online_error_count"] == 200
+    # An older, truncated report cannot establish that every lookup failed.
+    result.pop("online_error_count")
+    assert not paper_audit.coverage_blocking_failure({"reference_audit": result})[0]
+    limited = paper_audit.audit_references("refs", online=True, online_limit=3)
+    assert limited["online_error_count"] == limited["online_checked"] == 3
+    empty = paper_audit.audit_references("refs", online=True, online_limit=0)
+    assert not paper_audit.coverage_blocking_failure({"reference_audit": empty})[0]
+    assert paper_audit.coverage_blocking_failure({"reference_audit": limited})[0] == "reference_lookup"
+    disabled = paper_audit.audit_references("refs", online=False)
+    assert disabled["online_error_count"] == disabled["online_checked"] == 0
+    assert not paper_audit.coverage_blocking_failure({"reference_audit": disabled})[0]
+
+
+def test_resource_outage_uses_all_checked_results_before_truncation(monkeypatch):
+    text = "\n".join(f"https://github.com/example/project{i}" for i in range(201))
+
+    def verify(resource, timeout):
+        return {"status": "available" if resource["url"].endswith("project200") else "error"}
+
+    monkeypatch.setattr(paper_audit, "verify_resource_availability", verify)
+    result = paper_audit.audit_resources(text, online=True)
+    assert len(result["resources"]) == 200 and result["online_checked"] == 201
+    assert not paper_audit.coverage_blocking_failure({"resource_audit": result})[0]
+    assert result["online_error_count"] == 200
+    monkeypatch.setattr(paper_audit, "verify_resource_availability", lambda *_a, **_kw: {"status": "error"})
+    failed = paper_audit.audit_resources(text, online=True)
+    assert failed["online_error_count"] == failed["online_checked"] == 201
+    assert paper_audit.coverage_blocking_failure({"resource_audit": failed})[0] == "resource_availability"
+    disabled = paper_audit.audit_resources(text, online=False)
+    assert disabled["online_error_count"] == disabled["online_checked"] == 0
+    assert not paper_audit.coverage_blocking_failure({"resource_audit": disabled})[0]

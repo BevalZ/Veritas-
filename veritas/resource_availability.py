@@ -94,14 +94,15 @@ def audit_resources_from_namespace(namespace, text, online=True, timeout=10, cac
             resource["availability"] = {"status": "skipped", "problem": "online_disabled"}
 
     status = "ok"
+    error_count = sum(1 for item in issues if item.get("status") == "error")
     if issues:
-        error_count = sum(1 for item in issues if item.get("status") == "error")
         status = "error" if resources and online and error_count == len(resources) else "needs_review"
     return {
         "status": status,
         "resource_count": len(resources),
         "online_enabled": bool(online),
         "online_checked": checked,
+        "online_error_count": error_count,
         "issues": issues,
         "resources": resources[:200],
         "note": "校检论文声明的代码仓库、在线计算器、部署平台等资源是否可访问；URL格式错误会单独标记。",

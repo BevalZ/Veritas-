@@ -864,7 +864,13 @@ risk = report["risk_level"]
 - HTTP 401/403 -> `access_restricted`
 - HTTP 404/410 -> `unavailable`
 - Provider/network exception without HTTP status -> `error`
-- All checked resources ending in `error` -> `coverage_blocking_failure(...)` returns `resource_availability`
+- Reference and resource audits compute `online_error_count` and
+  `online_checked` before the 200-item detail cap. A service-wide error
+  requires a positive checked count and an equal error count. Exclude
+  skipped entries. Older payloads without the error count use observed
+  errors and the recorded checked count when available.
+- Verify that a success at item 201 prevents a false service-wide error,
+  while 201 errors still block completion and zero attempts never do.
 - User passes `--no-resource-online` with resources present -> limited artifact reason is recorded.
 
 ### 5. Good/Base/Bad Cases

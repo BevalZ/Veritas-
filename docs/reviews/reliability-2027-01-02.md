@@ -30,11 +30,14 @@
 | [Redis Streams](https://github.com/redis/docs/blob/main/content/commands/xrange.md) | 参考从最后一次已读位置继续读取的做法。使用内存计数器，不引入 Redis 依赖 |
 | [geng-academic-fraud-detector](https://github.com/wooly99/geng-academic-fraud-detector)、[AcademicIntegrityHunter](https://github.com/NeoSpecies/AcademicIntegrityHunter)、[academic-integrity-geng](https://github.com/jingshouyan/academic-integrity-geng) | 将统计异常和检查维度留作人工复核线索，避免把未经当前数据验证的阈值叠加进风险分 |
 
+## 大批量核验复验
+
+文献与资源各用 201 条离线样例复现了同一问题。前 200 条请求失败而最后一条成功时，旧逻辑仍判为服务全部失败。现按全部已尝试条目计算 `online_error_count`，报告明细继续最多显示 200 条。主动跳过的条目不参与判断。全部请求失败仍触发失败诊断，混合结果保留逐项异常，不会被误判为全站故障。
+
 ## 下一轮建议
 
 1. 优先验证历史报告身份。连续两次成功审查复用一个输出路径后，第一次的历史链接、摘要和草稿依据应仍指向第一次结果。
-2. 核对大批量覆盖率。当前返回列表在 200 条处截断，判定整体服务失败时又读取截断列表。构造前 200 条失败、第 201 条成功的样本，用完整计数验证结论。
-3. 让中断恢复成本可量化。模拟文献服务限流和第 50 条后中断，统计下一次运行的实际请求数，再决定分批落盘与退避策略。
+2. 让中断恢复成本可量化。模拟文献服务限流和第 50 条后中断，统计下一次运行的实际请求数，再决定分批落盘与退避策略。
 
 可在安装测试依赖后运行以下检查。
 
