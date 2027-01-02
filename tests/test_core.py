@@ -5775,6 +5775,17 @@ def test_web_runner_history_uses_the_report_panel_outcome():
     assert 'class="muted run-path"' in script
 
 
+def test_web_runner_idle_panel_waits_for_run_data():
+    body = paper_audit.web_runner_page_body_markup()
+    for field in ("currentRun", "currentOutput"):
+        assert f'id="{field}" class="current-card" hidden' in body
+    assert 'id="reportPanel" class="report-panel" hidden' in body
+    assert 'id="runFeedback" class="feedback" role="status"' in body
+    assert 'id="startBtn" class="primary">开始审查</button>' in body
+    assert 'id="cancelBtn" class="danger" disabled>取消运行</button>' in body
+    assert ".current-actions:empty { display:none; }" in paper_audit.web_runner_page_styles()
+
+
 def test_web_runner_page_contains_workbench_controls():
     rendered = paper_audit.render_web_runner_page()
 

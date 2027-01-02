@@ -315,7 +315,8 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .current-card { border:1px solid var(--line); border-radius:11px; padding:10px; margin-bottom:10px; min-height:58px; background:rgba(255,255,255,.52); }
 .current-card span { display:block; color:var(--muted); font-size:12px; }
 .current-card strong { display:block; margin-top:3px; overflow-wrap:anywhere; }
-.current-actions { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 10px; min-height:36px; }
+.current-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.current-actions:empty { display:none; }
 .report-panel { border:1px solid var(--line); border-radius:13px; padding:11px; margin:0 0 10px; background:rgba(237,246,244,.76); }
 .report-panel.failed, .report-panel.canceled { background:#fff7f6; }
 .report-panel.succeeded, .report-panel.complete { background:#f3faf6; }
@@ -364,8 +365,8 @@ def web_runner_page_body_markup():
       </div>
       <label class="check"><input id="fresh" type="checkbox"> 从头重跑</label>
       <div class="actions">
-        <button id="startBtn" class="primary">Start</button>
-        <button id="cancelBtn" class="danger" disabled>Cancel</button>
+        <button id="startBtn" class="primary">开始审查</button>
+        <button id="cancelBtn" class="danger" disabled>取消运行</button>
       </div>
     </section>
     <section style="margin-top:16px">
@@ -375,12 +376,12 @@ def web_runner_page_body_markup():
   </div>
   <div>
     <section>
-      <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">当前运行</h2><span id="runStatus" class="status">idle</span></div>
-      <div id="currentRun" class="current-card"><span>输入</span><strong>No active run</strong></div>
-      <div id="currentOutput" class="current-card"><span>输出</span><strong></strong></div>
-      <div id="runFeedback" class="feedback">选择输入后点击 Start，生成的报告会在这里显示。</div>
-      <div id="reportPanel" class="report-panel">
-        <div class="report-head"><h3>报告输出</h3><span id="reportState" class="status">pending</span></div>
+      <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">当前运行</h2><span id="runStatus" class="status">待开始</span></div>
+      <div id="currentRun" class="current-card" hidden><span>输入</span><strong></strong></div>
+      <div id="currentOutput" class="current-card" hidden><span>输出</span><strong></strong></div>
+      <div id="runFeedback" class="feedback" role="status">选择文件或目录，点击“开始审查”后在这里查看进度和报告。</div>
+      <div id="reportPanel" class="report-panel" hidden>
+        <div class="report-head"><h3>报告输出</h3><span id="reportState" class="status">待生成</span></div>
         <div class="report-grid">
           <div class="report-cell"><span>报告类型</span><strong id="reportType">待生成</strong></div>
           <div class="report-cell"><span>风险级别</span><strong id="reportRisk">待生成</strong></div>
@@ -603,7 +604,7 @@ def web_runner_page_report_script():
 }
 function currentArtifactActions(run) {
   const links = artifactLinks(run);
-  const retry = run && run.input_path && ['failed', 'canceled'].includes(run.status || '') ? '<button id="retryRunBtn" type="button">Retry</button>' : '';
+  const retry = run && run.input_path && ['failed', 'canceled'].includes(run.status || '') ? '<button id="retryRunBtn" type="button">重试</button>' : '';
   return `${links}${retry}`;
 }
 function reportLabel(reportType, status) {
@@ -648,6 +649,7 @@ function renderReportPanel(run) {
   const active = run || {};
   const summary = active.summary || {};
   const state = reportStateForRun(active);
+  $('reportPanel').hidden = !active.status && !active.report_type && !summary.report_type;
   $('reportPanel').className = `report-panel ${state.className}`;
   $('reportState').className = `status ${state.className}`;
   $('reportState').textContent = state.label;
@@ -662,12 +664,12 @@ function renderReportPanel(run) {
 function renderCurrentRun(run) {
   lastRun = run || lastRun;
   const active = run || {};
-  const input = active.input_path || $('inputPath').value || 'No active run';
-  const output = active.output || $('outputPath').value || '';
-  $('currentRun').innerHTML = `<span>输入</span><strong>${escapeHtml(input)}</strong>`;
-  $('currentOutput').innerHTML = `<span>输出</span><strong>${escapeHtml(output)}</strong>`;
+  $('currentRun').hidden = !active.input_path;
+  $('currentOutput').hidden = !active.output;
+  $('currentRun').querySelector('strong').textContent = active.input_path || '';
+  $('currentOutput').querySelector('strong').textContent = active.output || '';
   renderReportPanel(active);
-  setFeedback(active.message || '', active.status || '');
+  setFeedback(active.message || (active.status && reportLabel('', active.status)), active.status);
 }
 function renderRun(run) {
   const summary = run.summary || {};
@@ -774,6 +776,7 @@ let logOffset = 0;
 let timer = null;
 let selectedInputKind = '';
 let lastRun = null;
+const idleFeedback = $('runFeedback').textContent;
 async function api(path, options={}) {
   const res = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...options});
   const data = await res.json();
@@ -789,7 +792,8 @@ function setFeedback(text, cls='') {
   const el = $('runFeedback');
   if (!el) return;
   el.className = 'feedback ' + cls;
-  el.textContent = text || '选择输入后点击 Start，生成的报告会在这里显示。';
+  const message = text || idleFeedback;
+  if (el.textContent !== message) el.textContent = message;
 }
 """
 

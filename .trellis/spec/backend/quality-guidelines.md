@@ -420,6 +420,9 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
   fonts, images, analytics, packages, or network requests.
 - The shell keeps the local-only status visible and presents inputs, current
   run state, report state, config cells, logs, and history as related cards.
+- Before a run, keep the instructions visible and hide the empty current paths
+  and report. Reveal each path when its value is present. Keep the feedback
+  live region stable across polls that return the same message.
 - Inputs (including the fresh-run checkbox), buttons and artifact links use
   a 2px solid `:focus-visible` outline with a 2px offset. Forced colors can
   suppress box shadows, so the outline must work on its own.
@@ -471,7 +474,7 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 #### Correct
 
 ```html
-<button id="startBtn" class="primary">Start</button>
+<button id="startBtn" class="primary">开始审查</button>
 <style>:root { --accent:#2563eb; }</style>
 ```
 
