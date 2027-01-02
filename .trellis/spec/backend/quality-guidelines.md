@@ -540,9 +540,12 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 - While a run has no report type or artifact actions, keep logs adjacent
   to progress feedback. A recorded failure or cancellation still exposes
   retry even if it produced no files. Show a repeated summary/message once.
-- Inputs (including the fresh-run checkbox), buttons and artifact links use
+- Inputs (including the fresh-run checkbox), buttons, artifact links and populated logs use
   a 2px solid `:focus-visible` outline with a 2px offset. Forced colors can
   suppress box shadows, so the outline must work on its own.
+- Add `tabindex="0"` when the first log lines arrive. Never move focus on
+  append. Remove the tab stop when resetting for a new run or failed launch.
+  Test Tab, PageUp, subsequent appends and End in narrow and wide windows.
 - A limited report keeps its own warning label and panel styling even when
   the process succeeded. Use `reportStateForRun(run)` in both the panel and
   history so a successful exit cannot turn limited coverage green. Preserve

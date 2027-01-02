@@ -270,7 +270,7 @@ h2 { font-size:14px; margin:0 0 12px; font-weight:760; letter-spacing:-.01em; }
 label { display:block; color:var(--muted); font-size:12px; margin:10px 0 5px; }
 input[type="text"] { width:100%; min-width:0; min-height:36px; border:1px solid var(--line-strong); border-radius:9px; padding:6px 10px; font:inherit; background:var(--surface-2); color:var(--text); }
 input[type="text"]::placeholder { color:var(--muted); opacity:1; }
-input:focus-visible, button:focus-visible, .linkbtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+input:focus-visible, button:focus-visible, .linkbtn:focus-visible, #log:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 input[type="text"]:focus-visible { background:var(--panel); }
 .drop-zone { border:1px dashed var(--line-strong); border-radius:9px; padding:12px; background:var(--surface-2); transition:border-color .14s ease, background-color .14s ease; }
 .drop-zone:focus-within, .drop-zone.dragover { border-color:var(--accent); background:var(--accent-soft); }
@@ -726,10 +726,15 @@ function renderRun(run) {
 
 def web_runner_page_run_script():
     """Return run start, config refresh, and log polling JavaScript."""
-    return """function watchRun(run) {
-  activeRunId = run.id;
-  $('log').textContent = '';
+    return """function resetRunLog() {
+  const log = $('log');
+  log.textContent = '';
+  log.removeAttribute('tabindex');
   logOffset = 0;
+}
+function watchRun(run) {
+  activeRunId = run.id;
+  resetRunLog();
   $('startBtn').disabled = true;
   $('cancelBtn').disabled = run.status !== 'running';
   renderCurrentRun(run);
@@ -760,7 +765,7 @@ async function startRunWithPayload(payload) {
       return;
     }
     if (e.error === 'start_failed' && e.run) {
-      $('log').textContent = '';
+      resetRunLog();
       setStatus('启动失败', 'failed');
       renderCurrentRun(e.run);
       stopWatchingRun();
@@ -815,6 +820,7 @@ async function readRunLogs() {
   const data = await api(`/api/runs/${encodeURIComponent(activeRunId)}/logs?offset=${logOffset}`);
   if (data.lines && data.lines.length) {
     const log = $('log');
+    if (!log.hasChildNodes()) log.tabIndex = 0;
     const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
     if (data.dropped) log.append('较早的 ' + data.dropped + ' 行日志已超出保留范围。\\n');
     log.append(data.lines.join('\\n') + '\\n');

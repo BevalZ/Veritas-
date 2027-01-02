@@ -5832,6 +5832,18 @@ def test_web_runner_resumes_polling_for_an_existing_run():
     assert "$('cancelBtn').disabled = true" in script
 
 
+def test_web_runner_keyboard_focus_for_populated_logs_only():
+    script = paper_audit.web_runner_page_run_script()
+    assert "tabindex" not in paper_audit.web_runner_page_body_markup().split('id="log"', 1)[1].split(">", 1)[0]
+    reset = script.split("function resetRunLog()", 1)[1].split("function watchRun", 1)[0]
+    assert "log.removeAttribute('tabindex')" in reset
+    assert "resetRunLog();" in script.split("function watchRun", 1)[1].split("function stopWatchingRun", 1)[0]
+    assert "resetRunLog();" in script.split("e.error === 'start_failed'", 1)[1].split("return;", 1)[0]
+    populated = script.split("if (data.lines && data.lines.length)", 1)[1].split("logOffset = data.offset", 1)[0]
+    assert "log.tabIndex = 0" in populated
+    assert "log.focus(" not in script
+
+
 def test_web_runner_log_updates_follow_only_from_the_bottom():
     script = paper_audit.web_runner_page_run_script()
     before, append, after = script.partition(r"log.append(data.lines.join('\n') + '\n')")
@@ -5900,7 +5912,7 @@ def test_web_runner_page_contains_workbench_controls():
     assert ".check input { accent-color:var(--accent);" in rendered
     assert ".brand-lockup" in paper_audit.web_runner_page_styles()
     assert (
-        "input:focus-visible, button:focus-visible, .linkbtn:focus-visible "
+        "input:focus-visible, button:focus-visible, .linkbtn:focus-visible, #log:focus-visible "
         "{ outline:2px solid var(--accent); outline-offset:2px; }"
     ) in paper_audit.web_runner_page_styles()
     assert "prefers-reduced-motion" in paper_audit.web_runner_page_styles()

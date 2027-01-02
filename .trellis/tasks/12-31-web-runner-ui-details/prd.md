@@ -21,3 +21,9 @@ Keep Veritas branding and existing audit semantics.
 * [ ] Layout and interaction checks on narrow and wide screens.
 * [ ] Rendered-page contracts and deterministic tests pass.
 * [ ] Each focused change is pushed separately to main with successful CI.
+
+## Keyboard access to run logs
+
+Include populated logs in the keyboard tab order with the same visible focus outline as the other controls. Skip the empty placeholder before a run, on restart and after a launch failure. Verify keyboard scrolling, preserved reading position during polling, forced colors and narrow screens. Keep route and log cursor behavior unchanged. Remote publication is outside this session.
+
+The focus and markup checks reproduced the gap on a6b7168. After the change, Chromium passed Tab, PageUp, append, End and reset at 320, 560, 901 and 1366 px in both default and forced colors. CPython 3.11 and 3.14 each passed 365 tests, compilation, CLI help and both replays. Rendered JavaScript syntax passed with no added Ruff findings. This step was verified locally.
