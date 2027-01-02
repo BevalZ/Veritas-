@@ -177,7 +177,9 @@ def _web_action_panel_script(generate_url_json, followups_url_json, service_url_
         }}
         outputEl.value = data.text || '';
         const path = data.paths && data.paths.draft_path ? ' 已保存: ' + data.paths.draft_path : '';
-        setStatus('已生成 ' + actionLabels[kind] + '。请人工核对后再使用。' + path, false);
+        const previous = data.paths && data.paths.previous_draft_path;
+        const backup = previous ? ' 原稿已备份到 ' + previous : '';
+        setStatus('已生成 ' + actionLabels[kind] + '。请人工核对后再使用。' + path + backup, false);
         loadExisting();
       }} catch (err) {{
         serviceFailure('生成失败', err);

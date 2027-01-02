@@ -2267,9 +2267,12 @@ class DesktopGuiApp:
                 self._replace_log_text(f"草稿 · {label}", result.get("text") or "")
                 if hasattr(self, "stage_var"):
                     self.stage_var.set("草稿已生成")
-                draft_path = (result.get("paths") or {}).get("draft_path")
                 if self.messagebox:
-                    self.messagebox.showinfo("已生成", f"草稿已保存: {draft_path}")
+                    paths = result.get("paths") or {}
+                    message = f"草稿已保存到 {paths.get('draft_path')}"
+                    if paths.get("previous_draft_path"):
+                        message += f"\n原稿已备份到 {paths['previous_draft_path']}"
+                    self.messagebox.showinfo("已生成", message)
 
             try:
                 self.root.after(0, apply_result)

@@ -8192,3 +8192,67 @@ def test_followups_survive_shared_output_and_reload_across_web_and_desktop(tmp_p
         drafts = Path(workspace["run_dir"]).resolve() / "followups"
         assert Path(via_web["followups_dir"]) == drafts
         assert len(json.loads((drafts / "followup_generation_log.json").read_text(encoding="utf-8"))) == 2
+
+
+def test_followup_revisions_preserve_manual_edits_and_load_latest(tmp_path):
+    context = {"followups_dir": str(tmp_path), "paper_identity": {"title": "Paper A"}}
+    first = paper_audit.save_followup_artifacts("journal_letter", context, "en", "Original")
+    latest = Path(first["draft_path"])
+    assert not (tmp_path / "history").exists()
+    manual = "Edited by reviewer\r\n手工修订\r\n".encode()
+    latest.write_bytes(manual)
+    paper_audit.save_followup_artifacts("journal_letter", context, "zh", "中文")
+    paper_audit.save_followup_artifacts("pubpeer_comment", context, "en", "Comment")
+    assert not (tmp_path / "history").exists()
+    second = paper_audit.save_followup_artifacts("journal_letter", context, "en", "Second")
+    third = paper_audit.save_followup_artifacts("journal_letter", context, "en", "Third")
+    previous = Path(second["previous_draft_path"])
+    assert previous.parent == tmp_path / "history"
+    assert previous.read_bytes() == manual
+    assert Path(third["previous_draft_path"]).read_bytes() == b"Second"
+    assert first["draft_path"] == second["draft_path"] == third["draft_path"]
+    log = json.loads(Path(first["log_path"]).read_text(encoding="utf-8"))
+    assert [record["previous_draft_path"] for record in log[-2:]] == [
+        second["previous_draft_path"], third["previous_draft_path"],
+    ]
+    for result in (
+        paper_audit.load_existing_followups(context, "en"),
+        paper_audit._report_action_api_response("/followups", {"context": context, "language": "en"}),
+    ):
+        assert result["drafts"]["journal_letter"]["text"] == "Third"
+        assert result["drafts"]["pubpeer_comment"]["text"] == "Comment"
+    assert paper_audit.load_existing_followups(context, "zh")["drafts"]["journal_letter"]["text"] == "中文"
+    paper_audit.save_followup_artifacts("journal_letter", context, "en", "Third")
+    assert len(list((tmp_path / "history").glob("*.md"))) == 2
+
+
+def test_followup_backup_failure_leaves_draft_identity_and_log_untouched(tmp_path):
+    context = {"followups_dir": str(tmp_path), "paper_identity": {"title": "Before"}}
+    paper_audit.save_followup_artifacts("pubpeer_comment", context, "zh", "Original")
+    (tmp_path / "pubpeer_comment.zh.md").write_text("手工修订", encoding="utf-8")
+    (tmp_path / "history").write_text("cannot create a directory here", encoding="utf-8")
+    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+    context["paper_identity"]["title"] = "After"
+    try:
+        paper_audit.save_followup_artifacts("pubpeer_comment", context, "zh", "Replacement")
+    except OSError as exc:
+        assert "原稿" in str(exc)
+    else:
+        raise AssertionError("a failed backup must abort regeneration")
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+def test_followup_concurrent_saves_keep_all_versions(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    context = {"followups_dir": str(tmp_path)}
+    versions = [f"Version {i}" for i in range(8)]
+
+    def save(text):
+        return paper_audit.save_followup_artifacts("pubpeer_comment", context, "en", text)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        saved = list(pool.map(save, versions))
+    files = [Path(saved[0]["draft_path"]), *(tmp_path / "history").glob("*.md")]
+    assert sorted(path.read_text(encoding="utf-8") for path in files) == versions
+    assert len(json.loads(Path(saved[0]["log_path"]).read_text(encoding="utf-8"))) == len(versions)

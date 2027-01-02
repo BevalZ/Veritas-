@@ -170,7 +170,7 @@ python paper_audit.py --update-patterns pubpeer_comments.txt
 
 每次审查的草稿独立保存在 `.paper_audit_runs/<运行 ID>/followups/`。审查单文件时，工作区位于文件所在目录。审查整个项目时，工作区位于项目目录。使用 `-o` 指定报告路径不会改变草稿位置。保留对应工作区，才能从历史报告重新加载草稿。
 
-同一次审查中重新生成同类型、同语言的草稿会更新原文件，生成记录会追加到日志。旧版报告仍按其中记录的路径读取草稿。
+同一次审查中重新生成同类型、同语言的草稿时，如果内容有变化，程序会先把磁盘上的原稿保存到 `followups/history/`，再更新最新版。生成提示与日志中的 `previous_draft_path` 会给出旧稿路径。备份失败会停止覆盖。重新生成前，请先将编辑器里的修改保存到磁盘。旧版报告仍按其中记录的路径读取草稿。
 ```text
 followups/
   article_identity.json

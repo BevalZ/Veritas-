@@ -3,6 +3,8 @@
 import datetime
 import json
 import re
+import tempfile
+import threading
 from pathlib import Path
 
 from .file_utils import _json_load, _json_save
@@ -251,7 +253,54 @@ def load_existing_followups(context, language="zh"):
     }
 
 
+_FOLLOWUP_SAVE_LOCK = threading.Lock()
+
+
+def _write_draft_version(path, text):
+    """Back up the bytes the reviewer last saved before replacing the live draft."""
+    content = text.encode("utf-8")
+    try:
+        original = path.read_bytes()
+    except FileNotFoundError:
+        original = None
+    if original == content:
+        return None
+
+    previous = None
+    if original is not None:
+        history = path.parent / "history"
+        try:
+            history.mkdir(exist_ok=True)
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            with tempfile.NamedTemporaryFile(
+                dir=history, prefix=f"{path.stem}.{stamp}.", suffix=".md", delete=False,
+            ) as backup:
+                previous = Path(backup.name)
+                backup.write(original)
+        except OSError as exc:
+            if previous is not None:
+                previous.unlink(missing_ok=True)
+            raise OSError(f"草稿备份失败，已保留原稿。请检查目录 {history}") from exc
+
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as stream:
+            pending = Path(stream.name)
+            stream.write(content)
+        pending.replace(path)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+    return previous
+
+
 def save_followup_artifacts(kind, context, language, text, model=""):
+    # The threaded report service and desktop callbacks share the log and identity.
+    with _FOLLOWUP_SAVE_LOCK:
+        return _save_followup_artifacts(kind, context, language, text, model)
+
+
+def _save_followup_artifacts(kind, context, language, text, model):
     language = normalize_followup_language(language)
     output_dir = _followup_output_dir(context)
     identity_path = output_dir / "article_identity.json"
@@ -263,12 +312,14 @@ def save_followup_artifacts(kind, context, language, text, model=""):
         "confirmed_at": context.get("confirmed_at") or datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "language": language,
     }
+    previous = _write_draft_version(draft_path, str(text or ""))
+    revision = {"previous_draft_path": str(previous)} if previous is not None else {}
     _json_save(identity_path, identity_payload)
-    draft_path.write_text(str(text or ""), encoding="utf-8")
     existing_log = _json_load(log_path, [])
     if not isinstance(existing_log, list):
         existing_log = []
     existing_log.append({
+        **revision,
         "created_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "kind": kind,
         "language": language,
@@ -282,6 +333,7 @@ def save_followup_artifacts(kind, context, language, text, model=""):
     })
     _json_save(log_path, existing_log)
     return {
+        **revision,
         "followups_dir": str(output_dir),
         "identity_path": str(identity_path),
         "draft_path": str(draft_path),

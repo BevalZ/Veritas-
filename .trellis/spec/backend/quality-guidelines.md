@@ -155,6 +155,11 @@ semantic_result = semantic_cache.get(cache_key)
   path for reports without a workspace. Verify by writing the same draft kind
   and language in multiple runs, reopening both clients, and checking the
   draft text, confirmed identity, and per-run generation log.
+- For a changed draft of the same kind and language, archive the exact
+  on-disk bytes under `followups/history/` before replacing the current
+  file. Return and log `previous_draft_path` only when an archive was
+  written. A backup failure must leave the draft, identity and log intact.
+  Verify manual edits, identical retries and concurrent same-process saves.
 - Follow-up generation must persist:
   - `followups/article_identity.json`
   - `followups/pubpeer_comment.<zh|en>.md`
