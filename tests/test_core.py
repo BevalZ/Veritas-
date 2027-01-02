@@ -8008,13 +8008,13 @@ def test_cache_only_cli_skips_preflight_and_rejects_fresh_before_cleanup(tmp_pat
     )
     command[1:1] = ["-c", script]
     options = {"cwd": tmp_path, "capture_output": True, "timeout": 20, "env": {"PYTHONUTF8": "1"}}
-    result = subprocess.run(command, **options)
+    result = subprocess.run(command, check=False, **options)
     assert result.returncode != 0
     diagnostic = json.loads(next(tmp_path.glob("*.failed.json")).read_text(encoding="utf-8"))
     assert diagnostic["failure"]["error_class"] == "cache_only_miss"
     assert not list(tmp_path.glob("*.audit.*"))
     saved = next(tmp_path.rglob("stage1_extract.json"))
     before = saved.read_bytes()
-    conflict = subprocess.run([*command, "--fresh"], **options)
+    conflict = subprocess.run([*command, "--fresh"], check=False, **options)
     assert conflict.returncode == 2 and b"--llm-cache-only" in conflict.stderr
     assert saved.read_bytes() == before
