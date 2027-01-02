@@ -67,6 +67,7 @@ def _web_runner_safe_run(run):
     public.pop("_process", None)
     public.pop("_cancel_requested", None)
     public.pop("_previous_artifacts", None)
+    public.pop("_previous_outcomes", None)
     if "logs" in public:
         public["logs"] = list(public["logs"] or [])
     return public

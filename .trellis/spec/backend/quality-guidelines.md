@@ -398,6 +398,14 @@ result = generate_and_save_followup_draft(
   Compare each file with its pre-launch metadata and publish the finished
   state with only the files written by that run. Reopening the history index
   must not discover unchanged files on a completed retry.
+- For each new Web Runner or desktop job, compare completed workspace
+  manifests before and after execution. A workspace directory can predate
+  its report. Match the run ID, outcome, and exact recorded shortcuts to
+  the workspace copies. Preserve the selected output folder. If an indexed
+  copy disappears, return `missing` and never open a later shared shortcut.
+  Verify two jobs using one output stem, fresh and reloaded history, and
+  all three diagnostic formats. Old records without a manifest retain
+  their original paths.
 - A history index I/O error warns once in the log. Keep monitoring the
   child and release the active slot even if its output directory vanishes.
 - Reload during a running audit and check at least two log offsets, then

@@ -30,10 +30,14 @@ def save_failed_run_result(
     )
     artifact_meta = {"completed_stages": list(completed_stages or [])}
     artifact_meta.update(workspace_meta or {})
+    paths = [md_path, json_path]
+    html_path = Path(md_path).with_suffix(".html")
+    if html_path.is_file():
+        paths.append(html_path)
     record_run_workspace_artifacts(
         run_workspace,
         "failed",
-        [md_path, json_path],
+        paths,
         meta=artifact_meta,
     )
     meta = {"input_path": str(Path(input_path))}

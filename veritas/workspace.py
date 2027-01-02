@@ -1,6 +1,7 @@
 """Per-run workspace boundary."""
 
 import hashlib
+import json
 import os
 import shutil
 import time
@@ -78,8 +79,60 @@ def record_run_workspace_artifacts(
     }
     return record_run_workspace_json(workspace, "report_outcome.json", payload)
 
+
+def recorded_workspace_ids(input_path):
+    """Only finished manifests count, even when the directory was created earlier."""
+    source = Path(input_path).absolute()
+    parent = (source if source.is_dir() else source.parent) / ".paper_audit_runs"
+    try:
+        return {child.name for child in parent.iterdir() if (child / "report_outcome.json").is_file()}
+    except FileNotFoundError:
+        return set()
+    except OSError:
+        return None
+
+
+def bind_workspace_reports(input_path, previous_ids, reports, outcome):
+    """Bind each current shortcut to the copy owned by this run, if recorded."""
+    if previous_ids is None or not reports:
+        return reports
+    source = Path(input_path).absolute()
+    parent = (source if source.is_dir() else source.parent) / ".paper_audit_runs"
+    current_ids = recorded_workspace_ids(source)
+    if current_ids is None:
+        return reports
+    matches = []
+    for name in current_ids - previous_ids:
+        directory = parent / name
+        if directory.is_symlink():
+            continue
+        try:
+            manifest = json.loads((directory / "report_outcome.json").read_text(encoding="utf-8"))
+            if not isinstance(manifest, dict) or manifest.get("run_id") != name or manifest.get("outcome") != outcome:
+                continue
+            shortcuts = {str(Path(p).resolve()) for p in manifest["root_shortcuts"]}
+            if not shortcuts.intersection(reports.values()):
+                continue
+            copies = {str(Path(p).resolve()) for p in manifest["workspace_artifacts"]}
+            bound = {}
+            for kind, original in reports.items():
+                target = directory / "artifacts" / Path(original).name
+                if target.is_symlink() or target.parent.is_symlink():
+                    continue
+                if original in shortcuts and str(target) in copies and target.is_file():
+                    bound[kind] = str(target)
+            matches.append(bound)
+        except (OSError, KeyError, TypeError, ValueError, RuntimeError):
+            continue
+    if len(matches) > 1:
+        return {}
+    return matches[0] if matches else reports
+
+
 __all__ = [
+    "bind_workspace_reports",
     "create_run_workspace",
+    "recorded_workspace_ids",
     "run_workspace_path",
     "record_run_workspace_json",
     "record_run_workspace_artifacts",

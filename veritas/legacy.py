@@ -159,6 +159,7 @@ from .evidence_rendering import (
 )
 from .runtime_metadata import ensure_runtime_meta, runtime_metadata, runtime_utc_year
 from . import run_logging as _run_logging
+from .workspace import bind_workspace_reports, recorded_workspace_ids
 from .run_logging import (
     _allow_llm_cache_read,
     apply_llm_chunk_coverage_meta,
@@ -1287,6 +1288,7 @@ class WebRunnerState:
                 "artifacts": {},
                 "report_type": "",
             }
+            run["_previous_outcomes"] = recorded_workspace_ids(resolved_input)
             run["_previous_artifacts"] = {
                 path: self._file_stamp(path)
                 for _, paths in self._artifact_candidates(run)
@@ -1312,6 +1314,7 @@ class WebRunnerState:
                 run["status"] = "failed"
                 run["artifacts_checked"] = True
                 run.pop("_previous_artifacts", None)
+                run.pop("_previous_outcomes", None)
                 run["finished_at"] = _web_runner_now()
                 run["message"] = f"{type(e).__name__}: {_brief_text(str(e), 240)}"
                 self.active_run_id = None
@@ -1366,6 +1369,7 @@ class WebRunnerState:
             run["artifacts_checked"] = True
             run["message"] += f"。无法读取报告目录（{type(exc).__name__}），请检查输出路径。"
         run.pop("_previous_artifacts", None)
+        run.pop("_previous_outcomes", None)
         with self.lock:
             self.runs[run_id] = run
             if self.active_run_id == run_id:
@@ -1436,6 +1440,11 @@ class WebRunnerState:
                 if stamp is not None and stamp != previous.get(path):
                     existing[kind] = str(path.resolve())
             if existing:
+                existing = bind_workspace_reports(
+                    run_copy["input_path"], run_copy.get("_previous_outcomes"), existing, candidate_type,
+                )
+                if not existing:
+                    break
                 discovered.update(existing)
                 report_type = candidate_type
                 json_path = existing.get("json")
@@ -1447,10 +1456,7 @@ class WebRunnerState:
                         summary = {}
                 break
         folder = None
-        if discovered:
-            first_path = Path(next(iter(discovered.values())))
-            folder = str(first_path.parent.resolve())
-        elif run_copy.get("output"):
+        if run_copy.get("output"):
             base = _web_runner_output_base(run_copy.get("output"))
             if base:
                 folder = str(base.parent.resolve())

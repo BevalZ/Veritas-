@@ -8064,3 +8064,84 @@ def test_resource_outage_uses_all_checked_results_before_truncation(monkeypatch)
     disabled = paper_audit.audit_resources(text, online=False)
     assert disabled["online_error_count"] == disabled["online_checked"] == 0
     assert not paper_audit.coverage_blocking_failure({"resource_audit": disabled})[0]
+
+
+def test_web_runner_history_uses_own_workspace_after_same_output_retry(tmp_path, monkeypatch):
+    history = tmp_path / "history.json"
+    output = tmp_path / "shared" / "audit_report"
+    state = paper_audit.WebRunnerState(history)
+
+    def submit(title):
+        source = tmp_path / f"{title}.txt"
+        source.write_text(title, encoding="utf-8")
+
+        def create_workspace():
+            return veritas.workspace.create_run_workspace(source, tmp_path, source.stem)
+
+        early_workspace = create_workspace() if title == "Alpha" else None
+
+        def write_reports():
+            workspace = early_workspace or create_workspace()
+            payload = {
+                "report_type": "complete",
+                "meta": {"artifact_type": "complete", "paper_identity": {"title": title}},
+                "llm_report": {"summary": title, "risk_level": "低", "checks": []},
+            }
+            files = []
+            for ext, text in (("html", title), ("md", title), ("json", json.dumps(payload))):
+                path = output.with_suffix(".audit." + ext)
+                path.write_text(text, encoding="utf-8")
+                files.append(path)
+            veritas.workspace.record_run_workspace_artifacts(workspace, "complete", files)
+
+        return _simulate_runner_process(monkeypatch, state, source, output, write_reports, 0)["id"]
+
+    first, second = submit("Alpha"), submit("Beta-longer")
+    for reader in (state, paper_audit.WebRunnerState(history)):
+        for rid, title in ((first, "Alpha"), (second, "Beta-longer")):
+            run = reader.get_run(rid)
+            assert run["summary"]["summary"] == title
+            assert Path(run["artifacts"]["folder"]) == output.parent
+            assert paper_audit.desktop_gui_followup_context(run)["paper_identity"]["title"] == title
+            for kind in ("html", "markdown"):
+                path, error = reader.artifact_target(rid, kind)
+                assert not error and path.read_text(encoding="utf-8") == title
+                assert ".paper_audit_runs" in path.parts
+    old_html, _ = state.artifact_target(first, "html")
+    old_html.unlink()
+    assert state.artifact_target(first, "html") == (None, "missing")
+    assert output.with_suffix(".audit.html").read_text(encoding="utf-8") == "Beta-longer"
+
+
+def test_web_runner_repeated_diagnostics_keep_their_own_html(tmp_path, monkeypatch):
+    source = tmp_path / "paper.txt"
+    source.write_text("paper", encoding="utf-8")
+    output = tmp_path / "report"
+    history = tmp_path / "runs.json"
+    state = paper_audit.WebRunnerState(history)
+
+    def fail(message):
+        def write_diagnostic():
+            workspace = veritas.workspace.create_run_workspace(source, tmp_path, source.stem)
+            failure = paper_audit.AuditFailure(
+                capability="text_llm", error_class="network_error", message=message,
+                fix_hints=[], completed_stages=[], retry_command="retry", details={},
+            )
+            paper_audit.save_failed_run_result(
+                failure, source, workspace, paper_audit.save_failed_audit_diagnostics,
+                veritas.workspace.record_run_workspace_artifacts,
+                failed_artifact_kwargs={"output_dir": tmp_path, "output_stem": output.name},
+            )
+
+        return _simulate_runner_process(monkeypatch, state, source, output, write_diagnostic, 1)["id"]
+
+    first = fail("first diagnostic")
+    second = fail("different diagnostic")
+    restored = paper_audit.WebRunnerState(history)
+    for rid, message in ((first, "first diagnostic"), (second, "different diagnostic")):
+        run = restored.get_run(rid)
+        assert run["report_type"] == "failed"
+        for kind in ("html", "markdown", "json"):
+            path, error = restored.artifact_target(rid, kind)
+            assert not error and ".paper_audit_runs" in path.parts
+            assert message in path.read_text(encoding="utf-8")
