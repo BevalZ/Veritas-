@@ -1,0 +1,3 @@
+include config.example.py requirements.txt
+include eval/cases/synthetic/*.json
+include eval/replay/synthetic/*.json
