@@ -5798,6 +5798,18 @@ def test_web_runner_resumes_polling_for_an_existing_run():
     assert "$('cancelBtn').disabled = true" in script
 
 
+def test_web_runner_form_errors_preserve_existing_report():
+    picker = paper_audit.web_runner_page_input_script()
+    runs = paper_audit.web_runner_page_run_script()
+    assert 'id="formError" class="feedback failed" role="alert"' in paper_audit.web_runner_page_body_markup()
+    assert "if (e.error === 'canceled') return" in picker
+    assert "$('formError').textContent" in picker
+    assert "renderReportPanel(" not in picker
+    assert "e.error === 'start_failed' && e.run" in runs
+    assert "renderCurrentRun(e.run)" in runs
+    assert "renderReportPanel({status: 'failed'" not in runs
+
+
 def test_web_runner_page_contains_workbench_controls():
     rendered = paper_audit.render_web_runner_page()
 

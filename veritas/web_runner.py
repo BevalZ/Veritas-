@@ -331,6 +331,8 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .feedback { min-height:34px; border:1px solid var(--line); border-radius:10px; padding:8px; margin-bottom:10px; background:rgba(255,255,255,.56); color:#344054; overflow-wrap:anywhere; }
 .feedback.failed { border-color:rgba(194,65,75,.3); color:var(--danger); background:#fff2f3; }
 .feedback.succeeded { border-color:rgba(36,122,90,.3); color:var(--ok); background:#effaf5; }
+#formError { margin:10px 0 0; }
+#formError:empty { display:none; }
 @media (max-width:900px) { main { grid-template-columns:1fr; padding:12px; } header { padding:10px 14px; } #log { height:320px; } .report-grid { grid-template-columns:1fr; } }
 @media (max-width:560px) { .path-row { grid-template-columns:1fr 1fr; } .path-row input[type="text"] { grid-column:1 / -1; } .path-row.output { grid-template-columns:1fr; } .path-row.output input[type="text"] { grid-column:auto; } .actions > button { flex:1 1 0; } }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior:auto !important; transition-duration:.01ms !important; animation-duration:.01ms !important; } }"""
@@ -368,6 +370,7 @@ def web_runner_page_body_markup():
         <button id="startBtn" class="primary">开始审查</button>
         <button id="cancelBtn" class="danger" disabled>取消运行</button>
       </div>
+      <div id="formError" class="feedback failed" role="alert"></div>
     </section>
     <section style="margin-top:16px">
       <h2>配置状态</h2>
@@ -554,6 +557,7 @@ function droppedPathFromTransferText(dataTransfer) {
 def web_runner_page_input_script():
     """Return input selection and local picker JavaScript for the page."""
     return """function setSelectedInputPath(path, kind = '') {
+  $('formError').textContent = '';
   selectedInputKind = kind;
   $('inputPath').value = path;
   $('dropHint').textContent = path;
@@ -596,13 +600,13 @@ async function chooseLocalPath(mode) {
     if (mode === 'input_file') setSelectedInputPath(data.path, 'file');
     if (mode === 'input_directory') setSelectedInputPath(data.path, 'directory');
     if (mode === 'output_directory') {
+      $('formError').textContent = '';
       $('outputPath').value = joinPath(data.path, 'audit_report');
       $('outputPath').dataset.userSelected = 'true';
     }
   } catch (e) {
-    setStatus(e.error || 'picker failed', 'failed');
-    setFeedback(e.message || e.error || JSON.stringify(e), 'failed');
-    renderReportPanel({status: 'failed', message: e.message || e.error || JSON.stringify(e)});
+    if (e.error === 'canceled') return;
+    $('formError').textContent = '无法打开路径选择器。' + (e.message || '请检查本地服务是否正在运行。');
   }
 }"""
 
@@ -722,6 +726,11 @@ function stopWatchingRun() {
 }
 async function startRunWithPayload(payload) {
   if ($('startBtn').disabled) return;
+  if (!payload.input_path) {
+    $('formError').textContent = '请先选择要审查的文件或目录。';
+    return;
+  }
+  $('formError').textContent = '';
   $('startBtn').disabled = true;
   try {
     const data = await api('/api/runs', {method:'POST', body: JSON.stringify(payload)});
@@ -732,10 +741,15 @@ async function startRunWithPayload(payload) {
       watchRun(e.active_run);
       return;
     }
+    if (e.error === 'start_failed' && e.run) {
+      $('log').textContent = '';
+      setStatus('启动失败', 'failed');
+      renderCurrentRun(e.run);
+      stopWatchingRun();
+      return;
+    }
     $('startBtn').disabled = false;
-    setStatus(e.error || 'start failed', 'failed');
-    setFeedback(e.message || e.error || JSON.stringify(e), 'failed');
-    renderReportPanel({status: 'failed', message: e.message || e.error || JSON.stringify(e)});
+    $('formError').textContent = e.message || e.error || '无法启动审查，请检查本地服务。';
   }
 }
 function startPayloadFromForm() {

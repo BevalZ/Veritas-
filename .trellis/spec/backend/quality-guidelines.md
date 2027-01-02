@@ -332,11 +332,15 @@ result = generate_and_save_followup_draft(
   and let the CLI return its normal missing-path failure; do not convert the
   request into basename search.
 - Active run exists -> HTTP 409 `busy`.
-- Subprocess spawn failure -> HTTP 500 `start_failed`.
+- Subprocess spawn failure -> HTTP 500 `start_failed`. Display the returned
+  `run.message` and offer retry for that recorded run.
 - Output directory creation failure -> HTTP 500 `output_prepare_failed`.
 - Unsupported picker mode -> HTTP 400 `unsupported_picker_mode`.
-- Picker canceled -> HTTP 400 `canceled`.
-- Native picker unavailable -> HTTP 400 `picker_unavailable`.
+- Picker canceled -> HTTP 400 `canceled`. Leave the selection, run, and
+  report actions unchanged.
+- Native picker unavailable -> HTTP 400 `picker_unavailable`. Keep picker
+  and pre-run validation errors in `formError` beside the controls so they
+  cannot replace an existing report or its links.
 - Unknown run id -> HTTP 404 `not_found`.
 - Unknown artifact kind -> HTTP 404 `unknown_artifact`.
 - Recorded artifact path missing -> HTTP 404 `missing`.
