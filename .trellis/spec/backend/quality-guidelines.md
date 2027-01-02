@@ -169,6 +169,12 @@ semantic_result = semantic_cache.get(cache_key)
   the log before changing files. Stage metadata and rollback copies on the
   same filesystem, then replace the live Markdown file last. Cache helpers
   that swallow I/O errors cannot confirm a successful save.
+- Validate both JSON files before the model call and recheck them under
+  the save lock afterwards. Release the lock while the model is running.
+  On every open, resolve an interrupted `.followup-pending/` first. Its
+  `draft.md` disappears at publication, including an explicit removal for
+  identical text. While it remains, roll back only metadata still matching
+  this attempt. Never restore over a later external edit to the draft.
 - Follow-up generation must persist:
   - `followups/article_identity.json`
   - `followups/pubpeer_comment.<zh|en>.md`
@@ -196,6 +202,8 @@ semantic_result = semantic_cache.get(cache_key)
 - Damaged log, failed backup, failed file replacement or conflicting edit
   -> report the error in both clients, preserve the current draft and undo
   metadata changes. Keep recovery copies if rollback fails.
+- Damaged identity or log before generation -> abort without a model call.
+  Unverifiable recovery data -> stop and report the recovery directory.
 - Local action service unavailable from HTML -> show service URL and
   `python paper_audit.py --serve-report-actions --report-actions-port <port>`.
 - Limited report -> generation allowed, but prompt must request a scope
@@ -227,6 +235,8 @@ semantic_result = semantic_cache.get(cache_key)
   and truncated logs. Check prior bytes, log entries and both client reads.
   Race threads and separate processes. Every distinct generated version
   must appear in the archived sequence or as the current file.
+- Force process exit after each replacement and partway through rollback.
+  Check the reopened title, draft bytes and log length, then retry a save.
 
 ### 7. Wrong vs Correct
 

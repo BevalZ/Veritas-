@@ -8493,3 +8493,107 @@ def test_followup_failed_rollback_retains_recovery_files(monkeypatch, tmp_path):
     assert (recovery / (log.name + ".bak")).read_bytes() == saved_log
     assert draft.read_bytes() == b"Manual text"
     assert identity.read_bytes() == saved_identity
+
+
+def _interrupt_followup_save(folder, after, text="New draft", *, rollback=False):
+    code = """
+import os
+import sys
+from pathlib import Path
+from veritas.followups import save_followup_artifacts
+
+folder, after, text, rollback = sys.argv[1:]
+replace = Path.replace
+
+def stop_after_replace(self, target):
+    if rollback and target.name == "pubpeer_comment.zh.md":
+        raise PermissionError("injected draft failure")
+    result = replace(self, target)
+    if target == Path(folder) / after and (not rollback or self.suffix == ".bak"):
+        os._exit(45)
+    return result
+
+Path.replace = stop_after_replace
+context = {"followups_dir": folder, "paper_identity": {"title": "New title"}}
+save_followup_artifacts("pubpeer_comment", context, "zh", text)
+"""
+    args = [sys.executable, "-c", code, str(folder), after, text, "rollback" if rollback else ""]
+    child = subprocess.run(args, check=False, timeout=30)
+    assert child.returncode == 45
+
+
+@pytest.mark.parametrize("after", ["article_identity.json", "followup_generation_log.json", "pubpeer_comment.zh.md"])
+def test_followup_reopen_after_interrupted_save(tmp_path, after):
+    folder = tmp_path / "followups"
+    context = {"followups_dir": str(folder), "paper_identity": {"title": "Old title"}}
+    paths = paper_audit.save_followup_artifacts("pubpeer_comment", context, "zh", "Original")
+    draft, log, identity = (Path(paths[key]) for key in ("draft_path", "log_path", "identity_path"))
+    old_metadata = (log.read_bytes(), identity.read_bytes())
+    manual = b"Manually revised\r\n"
+    draft.write_bytes(manual)
+    _interrupt_followup_save(folder, after)
+    committed = after == draft.name
+    loaded = paper_audit._report_action_api_response("/followups", {"context": context})
+    assert loaded["identity"]["title"] == ("New title" if committed else "Old title")
+    assert loaded["drafts"]["pubpeer_comment"]["text"] == ("New draft" if committed else "Manually revised\n")
+    assert len(json.loads(log.read_bytes())) == (2 if committed else 1)
+    if not committed:
+        assert (log.read_bytes(), identity.read_bytes()) == old_metadata
+        assert draft.read_bytes() == manual
+    assert any(p.read_bytes() == manual for p in (folder / "history").glob("*.md"))
+    assert not list(folder.glob(".followup-*"))
+    assert paper_audit.load_existing_followups(context) == loaded
+
+
+def test_followup_interrupted_first_save_then_retry(tmp_path):
+    context = {"followups_dir": str(tmp_path)}
+    _interrupt_followup_save(tmp_path, "followup_generation_log.json")
+    paths = paper_audit.save_followup_artifacts("journal_letter", context, "en", "Retry")
+    records = json.loads(Path(paths["log_path"]).read_bytes())
+    assert [entry["kind"] for entry in records] == ["journal_letter"]
+    assert not (tmp_path / "pubpeer_comment.zh.md").exists()
+    assert "previous_draft_path" not in paths
+
+
+def test_followup_recovery_preserves_later_external_edits(tmp_path):
+    context = {"followups_dir": str(tmp_path), "paper_identity": {"title": "Original"}}
+    paths = paper_audit.save_followup_artifacts("pubpeer_comment", context, "zh", "Old draft")
+    draft, log, identity = (Path(paths[key]) for key in ("draft_path", "log_path", "identity_path"))
+    original_log = log.read_bytes()
+    _interrupt_followup_save(tmp_path, log.name)
+    draft.write_bytes(b"Edited after interruption\r\n")
+    identity.write_bytes(b'{"title": "External change"}')
+    with pytest.raises(OSError, match="恢复"):
+        paper_audit.load_existing_followups(context)
+    assert draft.read_bytes() == b"Edited after interruption\r\n"
+    assert json.loads(identity.read_bytes())["title"] == "External change"
+    assert any(p.read_bytes() == original_log for p in tmp_path.glob(".followup-*/*.bak")) or log.read_bytes() == original_log
+
+
+@pytest.mark.parametrize("bad_file", ["article_identity.json", "followup_generation_log.json"])
+def test_followup_rejects_damaged_metadata_before_model(monkeypatch, tmp_path, bad_file):
+    context = {"followups_dir": str(tmp_path)}
+    paper_audit.save_followup_artifacts("pubpeer_comment", context, "zh", "Original")
+    (tmp_path / bad_file).write_bytes(b'{"truncated":')
+    before = {p: p.read_bytes() for p in tmp_path.iterdir()}
+    calls = []
+    monkeypatch.setattr(paper_audit, "generate_followup_draft", lambda *a, **kw: calls.append(1) or "New")
+    with pytest.raises(OSError, match=bad_file):
+        paper_audit.generate_and_save_followup_draft("pubpeer_comment", context, disclaimer_confirmed=True)
+    assert calls == []
+    assert {p: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("same_text", [False, True])
+def test_followup_recovery_after_interrupted_rollback_or_identical_retry(tmp_path, same_text):
+    context = {"followups_dir": str(tmp_path), "paper_identity": {"title": "Original"}}
+    paths = paper_audit.save_followup_artifacts("pubpeer_comment", context, "zh", "Original")
+    log = Path(paths["log_path"])
+    old_log = log.read_bytes()
+    _interrupt_followup_save(tmp_path, log.name, "Original" if same_text else "New", rollback=not same_text)
+    Path(paths["draft_path"]).write_bytes(b"Saved after crash")
+    loaded = paper_audit.load_existing_followups(context)
+    assert loaded["identity"]["title"] == "Original"
+    assert loaded["drafts"]["pubpeer_comment"]["text"] == "Saved after crash"
+    assert log.read_bytes() == old_log
+    assert not list(tmp_path.glob(".followup-*"))

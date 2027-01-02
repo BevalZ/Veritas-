@@ -31,3 +31,11 @@ See [baseline observations](research/retention.md).
 - Exercised a generated HTML report in Chromium and the native Tk desktop window under Linux Xvfb, with synthetic draft text. Both the Web Runner and the standalone localhost action service passed. Covered direct browser edits, disk edits, fresh reads, four kind/language combinations, failure messages, previous-version paths and retry. The minimum desktop width and five browser widths were checked.
 - Six processes with four threads each performed 96 saves and reads per Python version. The 97 records matched the initial manual edit, intervening drafts and live file. Fault injection also verified recovery copies when restoring metadata failed.
 - Windows and live model services were outside the local verification environment. The file lock coordinates cooperating processes. External editors can still write between the final comparison and replacement.
+
+## Continuation after d2a6649
+
+- Recover automatically when a process exits between changing article identity, generation log and draft. Reloading and retrying must retain only completed versions and never replace the reviewer's later manual changes.
+- Detect damaged metadata before calling the model and check it again when saving. Keep the same scope, API, backup layout and manual-review requirements.
+- Exercise first saves, repeated saves, interruption after each file replacement and interrupted rollback. Verify recovery through the HTTP and desktop paths and rerun the full suite.
+
+Recovery verification passed 354 tests on CPython 3.11 and 3.14, including nine new interruption and metadata cases. Both synthetic replays, compilation, CLI help, JS syntax and diff checks passed with no additional Ruff findings. Recovery targets process exit on a local filesystem. It does not promise durability after hardware failure.

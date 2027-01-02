@@ -4,12 +4,11 @@ import datetime
 import json
 import os
 import re
-import shutil
 import tempfile
-from contextlib import contextmanager
 from pathlib import Path
 
 from .file_utils import _json_load
+from .followup_storage import IDENTITY_FILE, LOG_FILE, locked_followups, publish_followups, saved_bytes
 from .namespace_utils import namespace_value as _namespace_value
 from .text_utils import _brief_text
 
@@ -236,41 +235,16 @@ def _followup_draft_filename(kind, language):
     raise ValueError(f"unsupported action kind: {kind}")
 
 
-@contextmanager
-def _followup_lock(output_dir, *, reading=False):
-    """Coordinate the desktop app and the local HTTP service, including separate processes."""
-    if os.name == "nt":
-        import msvcrt
-
-        lock_path = output_dir / ".followups.lock"
-        if reading and not lock_path.exists():
-            yield
-            return
-        with lock_path.open("rb" if reading else "a+b") as lock:
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
-            yield
-    else:
-        import fcntl
-
-        fd = os.open(output_dir, os.O_RDONLY)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH if reading else fcntl.LOCK_EX)
-            yield
-        finally:
-            os.close(fd)
-
-
 def load_existing_followups(context, language="zh"):
     language = normalize_followup_language(language)
     output_dir = _followup_output_dir(context)
     drafts = {}
-    with _followup_lock(output_dir, reading=True):
+    with locked_followups(output_dir, reading=True):
         for kind in ("pubpeer_comment", "journal_letter"):
             path = output_dir / _followup_draft_filename(kind, language)
             if path.exists():
                 drafts[kind] = {"path": str(path), "text": path.read_text(encoding="utf-8")}
-        identity_path = output_dir / "article_identity.json"
+        identity_path = output_dir / IDENTITY_FILE
         identity = _json_load(identity_path, {}) if identity_path.exists() else {}
     return {
         "ok": True,
@@ -281,23 +255,24 @@ def load_existing_followups(context, language="zh"):
     }
 
 
-def _saved_bytes(path):
+def _metadata_for_save(directory):
+    identity_path = directory / IDENTITY_FILE
+    log_path = directory / LOG_FILE
+    identity_bytes = saved_bytes(identity_path)
+    log_bytes = saved_bytes(log_path)
     try:
-        return path.read_bytes()
-    except FileNotFoundError:
-        return None
-
-
-def _generation_log(path, original):
-    if original is None:
-        return []
-    try:
-        records = json.loads(original)
+        identity = json.loads(identity_bytes) if identity_bytes is not None else {}
     except ValueError as exc:
-        raise OSError(f"生成日志损坏，已停止保存。请检查 {path}") from exc
+        raise OSError(f"文章身份文件损坏，已停止保存。请检查 {identity_path}") from exc
+    if not isinstance(identity, dict):
+        raise OSError(f"文章身份格式错误，已停止保存。请检查 {identity_path}")
+    try:
+        records = json.loads(log_bytes) if log_bytes is not None else []
+    except ValueError as exc:
+        raise OSError(f"生成日志损坏，已停止保存。请检查 {log_path}") from exc
     if not isinstance(records, list) or not all(isinstance(item, dict) for item in records):
-        raise OSError(f"生成日志格式错误，已停止保存。请检查 {path}")
-    return records
+        raise OSError(f"生成日志格式错误，已停止保存。请检查 {log_path}")
+    return identity_bytes, log_bytes, records
 
 
 def _backup_draft(path, original):
@@ -321,70 +296,25 @@ def _backup_draft(path, original):
     return previous
 
 
-def _publish_followups(draft_path, original, content, metadata):
-    """Stage new bytes and rollback copies on the same filesystem. Publish the draft last."""
-    updates = {
-        path: (old, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
-        for path, (old, data) in metadata.items()
-    }
-    updates[draft_path] = (original, content)
-    staging = Path(tempfile.mkdtemp(dir=draft_path.parent, prefix=".followup-"))
-    published = {}
-    recovery_needed = False
-    try:
-        for path, (old, new) in updates.items():
-            if old == new:
-                continue
-            pending = staging / path.name
-            pending.write_bytes(new)
-            pending.chmod(0o600)
-            if path != draft_path and old is not None:
-                (staging / (path.name + ".bak")).write_bytes(old)
-        for path, (old, new) in updates.items():
-            # External editors do not participate in the service/desktop lock.
-            if _saved_bytes(path) != old:
-                raise OSError("保存期间原稿已被编辑，请重新读取后再试")
-            if old != new:
-                (staging / path.name).replace(path)
-                published[path] = staging / (path.name + ".bak") if old is not None else None
-    except OSError as exc:
-        for target in reversed(published):
-            backup = published[target]
-            try:
-                if backup is None:
-                    target.unlink(missing_ok=True)
-                else:
-                    backup.replace(target)
-            except OSError:
-                recovery_needed = True
-        recovery = f" 请检查恢复文件 {staging}" if recovery_needed else ""
-        raise OSError(f"保存 {path.name} 失败，未替换草稿。{recovery} {exc}") from exc
-    finally:
-        if not recovery_needed:
-            shutil.rmtree(staging, ignore_errors=True)
-
-
 def save_followup_artifacts(kind, context, language, text, model="", *, edited_draft=None):
     output_dir = _followup_output_dir(context)
-    with _followup_lock(output_dir):
+    with locked_followups(output_dir):
         return _save_followup_artifacts(output_dir, kind, context, language, text, model, edited_draft)
 
 
 def _save_followup_artifacts(output_dir, kind, context, language, text, model, edited_draft):
     language = normalize_followup_language(language)
-    identity_path = output_dir / "article_identity.json"
+    identity_path = output_dir / IDENTITY_FILE
     draft_path = output_dir / _followup_draft_filename(kind, language)
-    log_path = output_dir / "followup_generation_log.json"
+    log_path = output_dir / LOG_FILE
     identity_payload = {
         **(context.get("paper_identity") if isinstance(context.get("paper_identity"), dict) else {}),
         "source": "html_confirmed",
         "confirmed_at": context.get("confirmed_at") or datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "language": language,
     }
-    log_bytes = _saved_bytes(log_path)
-    existing_log = _generation_log(log_path, log_bytes)
-    old_identity = _saved_bytes(identity_path)
-    original = _saved_bytes(draft_path)
+    old_identity, log_bytes, existing_log = _metadata_for_save(output_dir)
+    original = saved_bytes(draft_path)
     content = str(text or "").encode("utf-8")
     revision = {}
     if original is not None and original != content:
@@ -408,7 +338,7 @@ def _save_followup_artifacts(output_dir, kind, context, language, text, model, e
         "custom_concern_count": len(context.get("custom_concerns") or []),
         "artifact_type": context.get("artifact_type"),
     })
-    _publish_followups(draft_path, original, content, {
+    publish_followups(draft_path, original, content, {
         identity_path: (old_identity, identity_payload),
         log_path: (log_bytes, existing_log),
     })
@@ -469,6 +399,12 @@ def generate_and_save_followup_draft_from_namespace(
         custom_concerns=custom_concerns,
         tone=tone,
     )
+    # Fail before a paid call if recovery or metadata validation is already blocked.
+    # Release the lock during generation and reload metadata under the save lock.
+    _followup_draft_filename(kind, language)
+    directory = _followup_output_dir(prepared_context)
+    with locked_followups(directory):
+        _metadata_for_save(directory)
     generator = _namespace_value(namespace, "generate_followup_draft", generate_followup_draft)
     text = generator(kind, prepared_context, language=language, tone=prepared_context.get("tone"), timeout=timeout)
     # Browser edits are local recovery material. Keep them out of the model context.
