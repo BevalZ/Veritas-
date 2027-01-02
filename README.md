@@ -103,7 +103,7 @@ GUI 使用方式：
 - GUI 会显示配置状态、运行日志、报告类型、风险级别和摘要。
 - 如果 LLM 未配置，可在左侧能力栏点击“LLM 设置”填写 API Key、API URL 和模型名；设置会写入本地 `config.py`，下次打开 GUI 会自动加载。
 - 审查成功后默认自动打开 HTML 报告；也可以取消“完成后自动打开 HTML 报告”，完成后手动点击“打开 HTML / Markdown / JSON / 输出目录”。
-- 审查成功后可直接点击“写 PubPeer”或“写 Letter”，GUI 会复用报告 JSON 中的审查证据生成草稿，并保存到输出目录的 `followups/`。
+- 审查成功后可直接点击“写 PubPeer”或“写 Letter”，GUI 会复用报告 JSON 中的审查证据生成草稿，并保存到本次运行工作区的 `followups/`。
 - “取消”只终止当前运行；下次重跑仍可复用断点续作缓存。“从头重跑”会清空断点缓存后重新执行。
 
 #### 本地 Web 工作台与重跑
@@ -168,7 +168,9 @@ python paper_audit.py --update-patterns pubpeer_comments.txt
 - 报告中的高风险证据会默认勾选；也可以补充“自定义关注点”，这类内容会标记为用户补充而不是自动检测结论。
 - 动作服务只监听 `127.0.0.1`，用于本机浏览器和本机Python进程通信；草稿仍由你在 `config.py` 中配置的LLM生成，使用前必须人工核对证据和措辞。
 
-生成产物会写入报告输出目录的 `followups/`：
+每次审查的草稿独立保存在 `.paper_audit_runs/<运行 ID>/followups/`。审查单文件时，工作区位于文件所在目录。审查整个项目时，工作区位于项目目录。使用 `-o` 指定报告路径不会改变草稿位置。保留对应工作区，才能从历史报告重新加载草稿。
+
+同一次审查中重新生成同类型、同语言的草稿会更新原文件，生成记录会追加到日志。旧版报告仍按其中记录的路径读取草稿。
 ```text
 followups/
   article_identity.json
@@ -208,7 +210,7 @@ python paper_audit.py Test_paper -o full_risk_from_scratch --json
 2. 打开生成后的 `Test_paper/full_risk_from_scratch.audit.html`。
 3. 在草稿区确认文章身份，选择 `中文` 或 `English`、语气和证据项。
 4. 勾选人工复核确认后，点击 `生成 PubPeer Comment` 或 `生成期刊 Letter`。
-5. 检查 `Test_paper/followups/` 中自动保存的 Markdown 和 JSON 产物。
+5. 检查 `Test_paper/.paper_audit_runs/<运行 ID>/followups/` 中自动保存的 Markdown 和 JSON 产物。
 6. 如果旧页面报服务未响应，按页面提示运行 `python paper_audit.py --serve-report-actions --report-actions-port 8765`，再刷新页面。
 
 ---

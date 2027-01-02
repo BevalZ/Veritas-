@@ -2791,7 +2791,9 @@ def _write_run_report_artifacts(
         "html": str(html_output_path),
         "json": str(json_path),
     }
-    meta["followups_dir"] = str(html_output_path.parent / "followups")
+    # Both the HTML action panel and desktop JSON reader use this persisted path.
+    draft_root = Path(run_workspace["run_dir"]).resolve() if run_workspace else html_output_path.parent
+    meta["followups_dir"] = str(draft_root / "followups")
     report_input = str(input_path)
     md_report = format_report(report, report_input, meta, stat_result)
     html_report = format_html_report(report, report_input, meta, stat_result)

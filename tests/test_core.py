@@ -8145,3 +8145,50 @@ def test_web_runner_repeated_diagnostics_keep_their_own_html(tmp_path, monkeypat
             path, error = restored.artifact_target(rid, kind)
             assert not error and ".paper_audit_runs" in path.parts
             assert message in path.read_text(encoding="utf-8")
+
+
+def test_followups_survive_shared_output_and_reload_across_web_and_desktop(tmp_path):
+    args = types.SimpleNamespace(output=str(tmp_path / "audit_report"), json=True)
+    marker = '<script id="paper-audit-action-context" type="application/json">'
+    stat = {
+        "benford_deviation": None, "benford_status": None, "p_value_count": 0,
+        "p_value_abnormal": 0, "sd_count": 0, "number_count": 0,
+    }
+    jobs = []
+    for title, outcome in (("Alpha", "complete"), ("Beta", "complete"), ("Gamma", "limited")):
+        source = tmp_path / f"{title}.txt"
+        source.write_text(title, encoding="utf-8")
+        workspace = veritas.workspace.create_run_workspace(source, tmp_path, title)
+        report = {"summary": title, "risk_level": "低", "detection_score": 0, "checks": [], "conclusion": title}
+        meta = {"paper_identity": {"title": title}, "artifact_type": outcome}
+        md, html, data = paper_audit._write_run_report_artifacts(
+            source, args, report, meta, stat, {}, {}, workspace, tmp_path,
+        )
+        archive = Path(workspace["artifacts_dir"])
+        run = {
+            "input_path": str(source),
+            "artifacts": {
+                "json": str(archive / data.name),
+                "html": str(archive / html.name),
+                "markdown": str(archive / md.name),
+            },
+        }
+        web = json.loads(html.read_text(encoding="utf-8").split(marker, 1)[1].split("</script>", 1)[0])
+        desktop = paper_audit.desktop_gui_followup_context(run)
+        assert web["followups_dir"] == desktop["followups_dir"]
+        veritas.followups.save_followup_artifacts("pubpeer_comment", web, "zh", f"comment {title}")
+        veritas.followups.save_followup_artifacts("journal_letter", desktop, "en", f"letter {title}")
+        jobs.append((title, run, workspace))
+
+    for title, run, workspace in jobs:
+        saved_html = Path(run["artifacts"]["html"]).read_text(encoding="utf-8")
+        context = json.loads(saved_html.split(marker, 1)[1].split("</script>", 1)[0])
+        via_web = paper_audit._report_action_api_response("/followups", {"context": context, "language": "en"})
+        reloaded = paper_audit.desktop_gui_followup_context(run)
+        via_desktop = paper_audit.load_existing_followups(reloaded, "zh")
+        assert via_web["drafts"]["journal_letter"]["text"] == f"letter {title}"
+        assert via_desktop["drafts"]["pubpeer_comment"]["text"] == f"comment {title}"
+        assert via_web["identity"]["title"] == via_desktop["identity"]["title"] == title
+        drafts = Path(workspace["run_dir"]).resolve() / "followups"
+        assert Path(via_web["followups_dir"]) == drafts
+        assert len(json.loads((drafts / "followup_generation_log.json").read_text(encoding="utf-8"))) == 2

@@ -149,6 +149,12 @@ semantic_result = semantic_cache.get(cache_key)
 - HTML must require confirmation of title, journal, authors, DOI, year,
   selected evidence, tone, language, and manual-review disclaimer before
   generation.
+- Before rendering a report with a run workspace, set `meta.followups_dir`
+  to the absolute `<run_dir>/followups` path. Both the HTML action context and
+  JSON must record it, even when the output stem is shared. Keep the legacy
+  path for reports without a workspace. Verify by writing the same draft kind
+  and language in multiple runs, reopening both clients, and checking the
+  draft text, confirmed identity, and per-run generation log.
 - Follow-up generation must persist:
   - `followups/article_identity.json`
   - `followups/pubpeer_comment.<zh|en>.md`
