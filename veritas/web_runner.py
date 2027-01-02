@@ -306,6 +306,9 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 #log { height:430px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:#20263a; color:#f3f5ff; border:1px solid rgba(29,39,68,.26); border-radius:12px; padding:12px; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; box-shadow:inset 0 1px 0 rgba(255,255,255,.06); }
 #log:empty { height:auto; border-color:var(--line); background:var(--surface-2); color:var(--muted); font-family:inherit; text-align:center; }
 #log:empty::before { content:"暂无运行日志"; }
+.log-updates { justify-content:flex-end; align-items:baseline; color:var(--accent-strong); font-variant-numeric:tabular-nums; }
+#logLatestBtn { margin-top:10px; }
+#logLatestBtn[hidden] { display:none; }
 .run { border-top:1px solid var(--line); padding:12px 0; overflow-wrap:anywhere; }
 .run:first-child { border-top:0; padding-top:0; }
 .run:last-child { padding-bottom:0; }
@@ -401,6 +404,10 @@ def web_runner_page_body_markup():
         <div id="currentActions" class="current-actions"></div>
       </div>
       <div id="log" role="region" aria-label="运行日志"></div>
+      <div class="row log-updates">
+        <span id="logPending" role="status"></span>
+        <button id="logLatestBtn" type="button" aria-controls="log" aria-describedby="logPending" hidden>回到最新</button>
+      </div>
     </section>
     <section>
       <h2>最近运行</h2>
@@ -443,6 +450,20 @@ def web_runner_page_bootstrap_script():
 $('pickFileBtn').addEventListener('click', () => chooseLocalPath('input_file'));
 $('pickDirectoryBtn').addEventListener('click', () => chooseLocalPath('input_directory'));
 $('pickOutputBtn').addEventListener('click', () => chooseLocalPath('output_directory'));
+function clearPendingAtBottom() {
+  if (!pendingLogLines) return;
+  const log = $('log');
+  if (!isLogAtBottom(log)) return;
+  if (document.activeElement === $('logLatestBtn')) log.focus({preventScroll: true});
+  setPendingLogLines(0);
+}
+$('log').addEventListener('scroll', clearPendingAtBottom);
+window.addEventListener('resize', clearPendingAtBottom);
+$('logLatestBtn').addEventListener('click', () => {
+  const log = $('log');
+  log.scrollTop = log.scrollHeight;
+  clearPendingAtBottom();
+});
 $('cancelBtn').addEventListener('click', async () => {
   if (!activeRunId) return;
   const id = activeRunId;
@@ -726,13 +747,24 @@ function renderRun(run) {
 
 def web_runner_page_run_script():
     """Return run start, config refresh, and log polling JavaScript."""
-    return """function resetRunLog() {
+    return """function isLogAtBottom(log) {
+  return log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
+}
+function setPendingLogLines(count) {
+  if (pendingLogLines === count) return;
+  pendingLogLines = count;
+  $('logPending').textContent = count ? `新增 ${count} 行` : '';
+  $('logLatestBtn').hidden = count === 0;
+}
+function resetRunLog() {
   const log = $('log');
   log.textContent = '';
   log.removeAttribute('tabindex');
   logOffset = 0;
+  setPendingLogLines(0);
 }
 function watchRun(run) {
+  clearTimeout(timer);
   activeRunId = run.id;
   resetRunLog();
   $('startBtn').disabled = true;
@@ -817,29 +849,39 @@ async function refreshConfig() {
   }
 }
 async function readRunLogs() {
-  const data = await api(`/api/runs/${encodeURIComponent(activeRunId)}/logs?offset=${logOffset}`);
+  const id = activeRunId;
+  const data = await api(`/api/runs/${encodeURIComponent(id)}/logs?offset=${logOffset}`);
+  if (id !== activeRunId) return;
   if (data.lines && data.lines.length) {
     const log = $('log');
     if (!log.hasChildNodes()) log.tabIndex = 0;
-    const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
+    const atBottom = isLogAtBottom(log);
     if (data.dropped) log.append('较早的 ' + data.dropped + ' 行日志已超出保留范围。\\n');
     log.append(data.lines.join('\\n') + '\\n');
     if (atBottom) log.scrollTop = log.scrollHeight;
+    setPendingLogLines(atBottom ? 0 : pendingLogLines + data.lines.length);
   }
   logOffset = data.offset;
 }
 async function pollLogs() {
-  if (!activeRunId) return;
+  const id = activeRunId;
+  if (!id) return;
   timer = null;
   try {
     await readRunLogs();
-    const runData = await api(`/api/runs/${encodeURIComponent(activeRunId)}`);
+    if (id !== activeRunId) return;
+    const runData = await api(`/api/runs/${encodeURIComponent(id)}`);
+    if (id !== activeRunId) return;
     const run = runData.run;
-    if (run.status !== 'running' && run.log_count > logOffset) await readRunLogs();
+    if (run.status !== 'running' && run.log_count > logOffset) {
+      await readRunLogs();
+      if (id !== activeRunId) return;
+    }
     renderCurrentRun(run);
     setStatus(reportLabel('', run.status), run.status);
     if (run.status !== 'running') stopWatchingRun();
   } catch (e) {
+    if (id !== activeRunId) return;
     if (e.error === 'not_found') {
       setStatus('任务不存在', 'failed');
       setFeedback('找不到当前任务，请重新开始审查。', 'failed');
@@ -848,7 +890,7 @@ async function pollLogs() {
       setStatus('正在重连', 'running');
     }
   } finally {
-    if (activeRunId) timer = setTimeout(pollLogs, 1200);
+    if (id === activeRunId) timer = setTimeout(pollLogs, 1200);
   }
 }"""
 
@@ -858,6 +900,7 @@ def web_runner_page_state_script():
     return """const $ = (id) => document.getElementById(id);
 let activeRunId = null;
 let logOffset = 0;
+let pendingLogLines = 0;
 let timer = null;
 let selectedInputKind = '';
 const idleFeedback = $('runFeedback').textContent;

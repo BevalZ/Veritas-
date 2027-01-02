@@ -5825,7 +5825,7 @@ def test_web_runner_resumes_polling_for_an_existing_run():
     assert "watchRun(data.run)" in script
     assert "watchRun(active)" in script
     assert "watchRun(e.active_run)" in script
-    assert "if (activeRunId) timer = setTimeout(pollLogs, 1200)" in script
+    assert "if (id === activeRunId) timer = setTimeout(pollLogs, 1200)" in script
     assert "setInterval(pollLogs" not in script
     assert "if (run.status !== 'running') stopWatchingRun()" in script
     assert "$('startBtn').disabled = false" in script
@@ -5848,8 +5848,42 @@ def test_web_runner_log_updates_follow_only_from_the_bottom():
     script = paper_audit.web_runner_page_run_script()
     before, append, after = script.partition(r"log.append(data.lines.join('\n') + '\n')")
     assert append
-    assert "const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop <= 1" in before
+    assert "return log.scrollHeight - log.clientHeight - log.scrollTop <= 1" in before
+    assert "const atBottom = isLogAtBottom(log)" in before
     assert "if (atBottom) log.scrollTop = log.scrollHeight" in after
+    assert "setPendingLogLines(atBottom ? 0 : pendingLogLines + data.lines.length)" in after
+
+
+def test_web_runner_pending_log_lines_belong_to_the_displayed_run():
+    script = paper_audit.web_runner_page_run_script()
+    reset = script.split("function resetRunLog()", 1)[1].split("function watchRun", 1)[0]
+    assert "setPendingLogLines(0)" in reset
+    watch = script.split("function watchRun(run)", 1)[1].split("function stopWatchingRun", 1)[0]
+    assert "clearTimeout(timer)" in watch
+    read = script.split("async function readRunLogs()", 1)[1].split("if (data.lines", 1)[0]
+    assert "if (id !== activeRunId) return" in read
+    assert "$('logPending').textContent = count ? `新增 ${count} 行` : ''" in script
+    assert "$('logLatestBtn').hidden = count === 0" in script
+
+
+def test_web_runner_log_return_control_is_separate_from_log_text():
+    body = paper_audit.web_runner_page_body_markup()
+    after_log = body.split('id="log" role="region" aria-label="运行日志"></div>', 1)[1]
+    assert '<span id="logPending" role="status"></span>' in after_log
+    assert (
+        '<button id="logLatestBtn" type="button" aria-controls="log" '
+        'aria-describedby="logPending" hidden>回到最新</button>' in after_log
+    )
+    assert "#logLatestBtn[hidden] { display:none; }" in paper_audit.web_runner_page_styles()
+    bindings = paper_audit.web_runner_page_bootstrap_script()
+    assert "$('log').addEventListener('scroll', clearPendingAtBottom)" in bindings
+    clear = bindings.split("function clearPendingAtBottom()", 1)[1].split("\n}", 1)[0]
+    assert "if (!isLogAtBottom(log)) return" in clear
+    assert "if (document.activeElement === $('logLatestBtn')) log.focus({preventScroll: true})" in clear
+    assert "setPendingLogLines(0)" in clear
+    click = bindings.split("$('logLatestBtn').addEventListener('click',", 1)[1].split("\n});", 1)[0]
+    assert "log.scrollTop = log.scrollHeight" in click
+    assert "clearPendingAtBottom()" in click
 
 
 def test_web_runner_form_errors_preserve_existing_report():

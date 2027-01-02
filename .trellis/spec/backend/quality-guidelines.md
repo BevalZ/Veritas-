@@ -393,9 +393,15 @@ result = generate_and_save_followup_draft(
   `GET /api/runs` after a reload, and the `active_run` returned with `busy`.
   Start from offset zero, disable duplicate starts, and schedule the next
   poll only after the current one settles. Stop on completion or `not_found`.
-- In `pollLogs()`, measure the distance to the bottom before appending plain
+  On a switch, clear the previous timer and ignore late responses and errors
+  from the old run so they cannot change the display or schedule another poll.
+- In `readRunLogs()`, measure the distance to the bottom before appending plain
   text. Follow new lines only within 1 CSS pixel of the bottom to allow for
   fractional scroll positions. Replacing the log text clears the selection.
+- While scrolled up, add `data.lines.length` to the pending count. The absolute
+  offset can also include dropped lines. Keep their notice separate. Preserve
+  the count across empty polls and completion, including the final log read.
+  Clear it at the bottom and in `resetRunLog()` on a new run or launch failure.
 - History is a convenience index at `.veritas_web/runs.json`; audit artifacts
   remain in the existing CLI output locations.
 - Config status may report booleans such as `api_key_configured`; it must not
@@ -490,7 +496,9 @@ result = generate_and_save_followup_draft(
 - Reload during a running audit and check at least two log offsets, then
   confirm that the final report appears and the start button is enabled.
 - Scroll up and select an earlier line. Verify that new lines preserve the
-  position and selection, then scroll to the bottom and confirm tracking resumes.
+  position and selection. Check the count across multiple batches, an empty
+  poll and a retention gap. Verify that scrolling to the bottom, End and the
+  return button each clear the count and resume following.
 - Artifact lookup rejects unknown or unrecorded kinds.
 
 ### 7. Wrong vs Correct
@@ -546,6 +554,10 @@ command = [sys.executable, "paper_audit.py", resolved["path"], "--json", "--no-o
 - Add `tabindex="0"` when the first log lines arrive. Never move focus on
   append. Remove the tab stop when resetting for a new run or failed launch.
   Test Tab, PageUp, subsequent appends and End in narrow and wide windows.
+- Place the pending count (`role="status"`) and a native “回到最新” button after
+  the log so they never cover selectable text. Hide the button at zero and
+  keep it out of the Tab order. Check Enter and Space. Return focus to the
+  log when the focused button disappears at the bottom.
 - A limited report keeps its own warning label and panel styling even when
   the process succeeded. Use `reportStateForRun(run)` in both the panel and
   history so a successful exit cannot turn limited coverage green. Preserve
